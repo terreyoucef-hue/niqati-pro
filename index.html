@@ -687,12 +687,26 @@
                 <div id="voiceDiagErr" class="text-rose-300 font-bold">آخر خطأ: —</div>
                 <div id="voiceDiagErrTime">وقت آخر خطأ: —</div>
                 <div id="voiceDiagCounts">الأخطاء: 0 • إعادات التشغيل: 0 • محاولات جسيمة متتالية: 0</div>
+                <div class="flex items-center gap-2 pt-1">
+                  <button id="btnVoiceTryArDZ" type="button" class="btn-ghost px-2 py-1 text-[11px] font-bold">جرّب ar-DZ</button>
+                  <span class="text-[10px]" style="color: var(--text-muted)">إن تكررت الدورات الفارغة على ar-SA — يبدّل اللغة ويعيد التشغيل</span>
+                </div>
                 <div id="voiceEventLog" class="pt-1 border-t border-white/10 space-y-0.5 max-h-28 overflow-y-auto"><div>لا أحداث بعد — ستظهر هنا رموز الأخطاء وأوقاتها.</div></div>
               </div>
               <div id="voiceErrBanner" class="hidden card-elevated p-3 text-[11px] leading-relaxed border-rose-400/50">
                 <div class="flex items-start justify-between gap-2">
                   <span id="voiceErrBannerText" class="text-rose-300 font-bold"></span>
                   <button id="btnVoiceErrDismiss" type="button" class="text-rose-300 font-black px-1" aria-label="إخفاء رسالة الخطأ">✕</button>
+                </div>
+              </div>
+              <!-- v1.3.2: لافتة كابح العاصفة — دورات فارغة/إلغاءات متكررة -->
+              <div id="voiceStormBanner" class="hidden card-elevated p-3 text-[11px] leading-relaxed border-amber-400/50 space-y-2">
+                <div class="font-bold text-amber-300">تعذّر الاستماع — دورات فارغة متكررة بلا نتيجة.</div>
+                <div style="color: var(--text-muted)">جرّب إيقاف نطق الأسماء أو التبديل إلى محرك Gemini، أو أعد المحاولة.</div>
+                <div class="grid grid-cols-3 gap-2">
+                  <button id="btnStormNoSpeak" type="button" class="btn-ghost py-2 text-[11px] font-bold">إيقاف نطق الأسماء وإعادة المحاولة</button>
+                  <button id="btnStormGemini" type="button" class="btn-ghost py-2 text-[11px] font-bold">التبديل إلى محرك Gemini</button>
+                  <button id="btnStormRetry" type="button" class="btn-primary py-2 text-[11px] font-bold">إعادة المحاولة</button>
                 </div>
               </div>
               <div class="grid grid-cols-2 gap-2">
@@ -2117,7 +2131,7 @@
           }
         }
         if (shouldSpeak && state.entry.studentIdx !== prevIdx && document.getElementById('chkSpeakName').checked) {
-          speakArabic(rows[state.entry.studentIdx].name);
+          speakNameSequenced(rows[state.entry.studentIdx].name);
         }
       }
 
@@ -2169,15 +2183,45 @@
       }
 
       // Speech Synthesis (TTS)
-      function speakArabic(text) {
-        if (!('speechSynthesis' in window)) return;
+      // v1.3.2: النطق متسلسل مع التعرف — لا نطق أبدًا أثناء تعرف نشط.
+      // speakArabic(text, onDone, timeoutMs): ينطق ثم يستدعي onDone عند
+      // انتهاء النطق (onend/onerror) أو عند المهلة الاحتياطية.
+      function speakArabic(text, onDone, timeoutMs) {
+        if (!('speechSynthesis' in window)) { if (onDone) onDone(); return; }
         try {
           window.speechSynthesis.cancel();
           const u = new SpeechSynthesisUtterance(text);
           u.lang = 'ar-SA';
           u.rate = 1.05;
+          if (onDone) {
+            let done = false;
+            const fin = () => { if (done) return; done = true; clearTimeout(voiceSpeakTimer); voiceSpeakTimer = null; onDone(); };
+            u.onend = fin; u.onerror = fin;
+            voiceSpeakTimer = setTimeout(fin, timeoutMs || 6000);
+          }
           window.speechSynthesis.speak(u);
-        } catch (e) {}
+        } catch (e) { if (onDone) onDone(); }
+      }
+
+      // speakThenListen: انطق أولًا، ثم ابدأ الاستماع بعد انتهاء النطق فقط.
+      // يستعمله المساعد المتواصل والاختبار الذاتي معًا.
+      function speakThenListen(text, startFn) {
+        speakArabic(text, startFn, 3000);
+      }
+
+      // نطق اسم التلميذ مع تسلسل صارم: إن كان التعرف حيًا، أوقفه بصمت
+      // قبل النطق، ثم أعد التشغيل بعد انتهاء النطق. بلا جلسة حية: نطق عادي.
+      function speakNameSequenced(name) {
+        const chk = document.getElementById('chkSpeakName');
+        if (!chk || !chk.checked) return;
+        if (continuousVoice && recognition) {
+          teardownRecognition();
+          speakThenListen(name, () => {
+            if (continuousVoice && !voiceStopping && !voiceStormTripped) startVoice(true, true);
+          });
+        } else {
+          speakArabic(name);
+        }
       }
 
       // ==========================================================
@@ -2200,6 +2244,13 @@
       const VOICE_LANG_SWITCH_MS = 400;
       const VOICE_SELF_TEST_MS = 10000;
       const VOICE_GEMINI_RECORD_MS = 6000;
+      // v1.3.2 — كابح العاصفة + تراجع تدريجي (بعد تشخيص aborted المتكرر):
+      // 5 دورات فارغة خلال 10 ثوانٍ، أو 3 أخطاء aborted خلال 5 ثوانٍ، توقف الحلقة
+      const VOICE_RESTART_DELAYS = [650, 1200, 2500];
+      const VOICE_STORM_WINDOW_MS = 10000;
+      const VOICE_STORM_MAX_EMPTY = 5;
+      const VOICE_ABORTED_WINDOW_MS = 5000;
+      const VOICE_ABORTED_MAX = 3;
 
       let recognition = null;
       let continuousVoice = false;
@@ -2225,6 +2276,14 @@
       let voiceMediaRecorder = null;    // مسجّل محرك Gemini
       let voiceGeminiStream = null;
       let voiceSelfTest = null;         // {active, heard}
+      let voiceLastError = null;        // {code, msg} — آخر خطأ مسجّل (لرسالة الاختبار الذاتي)
+      let voiceEmptyCycles = [];        // طوابع الدورات الفارغة المتتالية (ms) — للكابح
+      let voiceStormTripped = false;    // الكابح مفعّل — يمنع إعادة التشغيل التلقائية
+      let voiceRestartDelayIdx = 0;     // مؤشر التراجع التدريجي لإعادة التشغيل
+      let voiceAbortedTimes = [];       // طوابع أخطاء aborted (ms) — للكابح
+      let voiceInternalAbort = false;   // إلغاء داخلي من تفكيكنا — يتجاهله onerror/onend كليًا
+      let voiceSpeakTimer = null;       // مؤقت انتظار انتهاء النطق قبل البدء
+      let voiceTtsGuardTries = 0;       // محاولات حارس النطق قبل البدء (حد أقصى 3)
 
       function voiceNowTime() {
         const d = new Date();
@@ -2245,8 +2304,8 @@
       }
 
       function clearVoiceTimers() {
-        [voiceRestartTimer, voiceLangTimer, voiceSelfTestTimer, voiceGeminiTimer].forEach(t => { if (t) clearTimeout(t); });
-        voiceRestartTimer = voiceLangTimer = voiceSelfTestTimer = voiceGeminiTimer = null;
+        [voiceRestartTimer, voiceLangTimer, voiceSelfTestTimer, voiceGeminiTimer, voiceSpeakTimer].forEach(t => { if (t) clearTimeout(t); });
+        voiceRestartTimer = voiceLangTimer = voiceSelfTestTimer = voiceGeminiTimer = voiceSpeakTimer = null;
       }
 
       function setVoiceBusyUI(on) {
@@ -2292,6 +2351,7 @@
       function setVoiceError(code, msgAr) {
         // فصل الحقول: «آخر خطأ» و«وقت آخر خطأ» لا يمسّهما stopVoice() أبدًا
         voiceErrCount++;
+        voiceLastError = { code, msg: msgAr }; // لرسالة الاختبار الذاتي (v1.3.2)
         const errEl = document.getElementById('voiceDiagErr');
         const timeEl = document.getElementById('voiceDiagErrTime');
         if (errEl) errEl.textContent = 'آخر خطأ: ' + code + ' — ' + msgAr;
@@ -2507,6 +2567,9 @@
 
       function teardownRecognition() {
         if (recognition) {
+          // v1.3.2: علّمه «إلغاء داخلي» أولًا — فحتى لو وصل حدث متأخر
+          // من المعرّف القديم يتجاهله onerror/onend كليًا (بلا عدّ ولا إعادة)
+          voiceInternalAbort = true;
           // فصل المعالجات أولًا حتى لا يولّد abort() خطأ «aborted» يلوّث العدّاد
           try { recognition.onresult = null; recognition.onerror = null; recognition.onend = null; recognition.onstart = null; } catch (e) {}
           try { recognition.abort(); } catch (e) {}
@@ -2515,6 +2578,19 @@
       }
 
       function startVoiceInternal(isContinuous, isAutoRestart) {
+        // v1.3.2 — حارس صارم: لا start() أبدًا فوق نطق جارٍ. إن كان النطق
+        // يعمل، ألغِه وانتظر 300ms ثم أعد المحاولة (3 محاولات كحد أقصى).
+        if (window.speechSynthesis && window.speechSynthesis.speaking) {
+          if (voiceTtsGuardTries < 3) {
+            voiceTtsGuardTries++;
+            try { window.speechSynthesis.cancel(); } catch (e) {}
+            updateVoiceDiag('إلغاء نطق جارٍ قبل الاستماع...');
+            voiceSpeakTimer = setTimeout(() => { if (!voiceStopping) startVoiceInternal(isContinuous, isAutoRestart); }, 300);
+            return;
+          }
+          try { window.speechSynthesis.cancel(); } catch (e) {}
+        }
+        voiceTtsGuardTries = 0;
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
           setVoiceBusyUI(false);
@@ -2533,17 +2609,21 @@
         if (!isAutoRestart) {
           voiceErrCount = 0; voiceConsecutiveSevere = 0; voiceLastSevereCode = '';
           voiceSingleRetryDone = false; voiceLangTried = []; voiceGeminiFailCount = 0;
+          voiceLastError = null; resetVoiceStorm(); // v1.3.2: بدء يدوي يصفّر الكابح وآخر خطأ
           hideVoiceErrBanner(); updateVoiceCounts();
         }
         voiceStopping = false;
         continuousVoice = isContinuous;
         recognition = new SR();
+        voiceInternalAbort = false; // معرّف جديد — أخطاؤه حقيقية وليست داخلية
         // مصدر اللغة هو المنتقي (يُزامَن مع اختيار المستخدم عند عدم وجود جلسة) — لا getVoiceLang() مباشرةً
         // حتى يثبت التبديل التلقائي (ar-SA ← ar-EG ← ar-DZ) في إعادة التشغيل التالية
         const selLang = document.getElementById('voiceLangSelect');
         recognition.lang = (selLang && selLang.value) || getVoiceLang();
-        recognition.interimResults = false;
-        recognition.continuous = false;
+        // v1.3.2: المساعد المتواصل جلسة طويلة (continuous + interimResults)
+        // تصمد أمام الصمت كما في «رقمنة»؛ الوضع المفرد يبقى one-shot.
+        recognition.interimResults = isContinuous;
+        recognition.continuous = isContinuous;
 
         const btnSingle = document.getElementById('btnVoiceSingle');
         const btnCont = document.getElementById('btnVoiceContinuous');
@@ -2559,19 +2639,29 @@
 
         recognition.onstart = () => {
           setVoiceBusyUI(false);
-          if (voiceSelfTest && voiceSelfTest.active) speakArabic('تكلّم الآن بصوت واضح');
+          // v1.3.2: لا نطق هنا أبدًا — التعليمات تُنطق قبل start() (speakThenListen)
           updateVoiceDiag('جارٍ الاستماع — ' + (recognition ? recognition.lang : getVoiceLang()));
         };
 
         recognition.onresult = (event) => {
           setVoiceBusyUI(false);
+          // v1.3.2: في الجلسة الطويلة تصل نتائج مؤقتة — للعرض فقط، لا تُسجَّل.
+          // لا يُسجَّل إلا نص نهائي (isFinal) مرة واحدة.
+          const lastRes = event.results[event.results.length - 1];
+          if (!lastRes.isFinal) {
+            updateVoiceDiag('يُسمع الآن: "' + lastRes[0].transcript + '"');
+            return;
+          }
           voiceConsecutiveSevere = 0; voiceLastSevereCode = '';
+          voiceLastError = null; resetVoiceStorm(); // نجاح — صفّر الكابح والتراجع
           hideVoiceErrBanner(); // نجاح — امسح لافتة الخطأ
-          const transcript = event.results[0][0].transcript;
+          const transcript = lastRes[0].transcript;
           handleVoiceTranscript(transcript, 'browser');
         };
 
         recognition.onerror = (event) => {
+          // v1.3.2: إلغاء داخلي من تفكيكنا — صامت تمامًا (بلا عدّ ولا إعادة ولا سجل)
+          if (voiceInternalAbort) return;
           const err = (event && event.error) || 'unknown';
           const lang = recognition ? recognition.lang : getVoiceLang();
           setVoiceBusyUI(false);
@@ -2598,6 +2688,14 @@
             voiceConsecutiveSevere = 0; voiceLastSevereCode = '';
           }
           setVoiceError(err, msg); // يُسجَّل في «آخر خطأ» مع وقته — ولا يُمحى لاحقًا إلا بنجاح أو مسح يدوي
+
+          // v1.3.2: aborted مكررًا (≥3 خلال 5 ثوانٍ) يفعّل الكابح بدل الدوران
+          if (err === 'aborted') {
+            const nowA = Date.now();
+            voiceAbortedTimes.push(nowA);
+            voiceAbortedTimes = voiceAbortedTimes.filter(t => nowA - t <= VOICE_ABORTED_WINDOW_MS);
+            if (voiceAbortedTimes.length >= VOICE_ABORTED_MAX) { tripVoiceStorm('aborted'); return; }
+          }
 
           // سلسلة تجاوز اللغة: ar-SA ← ar-EG ← ar-DZ عند language-not-supported فقط
           if (err === 'language-not-supported') {
@@ -2666,8 +2764,10 @@
             return;
           }
 
-          // عابر (no-speech / aborted / غير معروف): إعادة بعد 650ms مع عدّاد مرئي — بلا توقف نهائي
+          // عابر (no-speech / aborted / غير معروف): إعادة بعد تأخير متدرج — بلا توقف نهائي
           if (isTransient || !isSevere) {
+            // v1.3.2: أثناء الاختبار الذاتي انتهِ بالسبب الحقيقي بدل انتظار مهلة 10 ثوانٍ
+            if (voiceSelfTest && voiceSelfTest.active) { failSelfTestIfActive(err, msg); stopVoice(); return; }
             if (continuousVoice) { scheduleRestart(); return; }
             if (!voiceSingleRetryDone) { voiceSingleRetryDone = true; scheduleRestartSingle(); return; }
             stopVoice();
@@ -2678,6 +2778,7 @@
 
         recognition.onend = () => {
           setVoiceBusyUI(false);
+          if (voiceInternalAbort) return; // v1.3.2: إلغاء داخلي — لا إعادة
           if (voiceStopping) return;
           if (continuousVoice) { scheduleRestart(); return; }
           stopVoice();
@@ -2693,21 +2794,63 @@
         }
       }
 
+      // ---- v1.3.2: كابح العاصفة ----
+      function noteEmptyCycle() {
+        const now = Date.now();
+        voiceEmptyCycles.push(now);
+        voiceEmptyCycles = voiceEmptyCycles.filter(t => now - t <= VOICE_STORM_WINDOW_MS);
+        if (voiceEmptyCycles.length >= VOICE_STORM_MAX_EMPTY) { tripVoiceStorm('empty'); return true; }
+        return false;
+      }
+
+      function tripVoiceStorm(reason) {
+        if (voiceStormTripped) return;
+        voiceStormTripped = true;
+        clearTimeout(voiceRestartTimer); voiceRestartTimer = null;
+        const msg = reason === 'aborted'
+          ? 'توقفت إعادة التشغيل بعد إلغاءات متكررة (aborted) — جرّب إيقاف نطق الأسماء أو التبديل إلى محرك Gemini.'
+          : 'تعذّر الاستماع — دورات فارغة متكررة بلا نتيجة. جرّب إيقاف نطق الأسماء أو التبديل إلى محرك Gemini.';
+        failSelfTestIfActive('storm', msg);
+        stopVoice();
+        showVoiceStorm(true);
+        updateVoiceDiag('توقف المساعد مؤقتًا — دورات فارغة متكررة.');
+        voiceLogEvent('storm', msg);
+      }
+
+      function showVoiceStorm(show) {
+        const b = document.getElementById('voiceStormBanner');
+        if (b) b.classList.toggle('hidden', !show);
+      }
+
+      function hideVoiceStorm() { showVoiceStorm(false); }
+
+      function resetVoiceStorm() {
+        voiceStormTripped = false;
+        voiceEmptyCycles = [];
+        voiceAbortedTimes = [];
+        voiceRestartDelayIdx = 0;
+        hideVoiceStorm();
+      }
+
       function scheduleRestart() {
         clearTimeout(voiceRestartTimer);
+        // v1.3.2: تراجع تدريجي 650 ← 1200 ← 2500ms بعد دورات فارغة متتالية
+        const delay = VOICE_RESTART_DELAYS[Math.min(voiceRestartDelayIdx, VOICE_RESTART_DELAYS.length - 1)];
         voiceRestartTimer = setTimeout(() => {
-          if (voiceStopping || !continuousVoice) return;
+          if (voiceStopping || !continuousVoice || voiceStormTripped) return;
+          if (noteEmptyCycle()) return; // الكابح أوقف الحلقة
+          voiceRestartDelayIdx = Math.min(voiceRestartDelayIdx + 1, VOICE_RESTART_DELAYS.length - 1);
           voiceRestartCount++;
           updateVoiceCounts();
           updateVoiceDiag(`إعادة تشغيل — محاولة ${voiceRestartCount}...`);
           startVoice(true, true);
-        }, VOICE_RESTART_MS);
+        }, delay);
       }
 
       function scheduleRestartSingle() {
         clearTimeout(voiceRestartTimer);
         voiceRestartTimer = setTimeout(() => {
-          if (voiceStopping || continuousVoice) return;
+          if (voiceStopping || continuousVoice || voiceStormTripped) return;
           voiceRestartCount++;
           updateVoiceCounts();
           startVoice(false, true);
@@ -2723,6 +2866,7 @@
         stopGeminiRecorder();
         if (voiceSelfTest && voiceSelfTest.active) voiceSelfTest.active = false;
         setVoiceIdleUI();
+        hideVoiceStorm(); // إيقاف صريح يخفي لافتة الكابح
         // يغيّر «آخر حالة» فقط — لا يمس «آخر خطأ» ولا وقته ولا سجل الأحداث أبدًا
         updateVoiceDiag('متوقف');
       }
@@ -2902,8 +3046,13 @@
         const resEl = document.getElementById('voiceSelfTestResult');
         if (resEl) resEl.textContent = 'الاختبار يعمل — قل بصوت واضح: «عشرة ونصف»...';
         updateVoiceDiag('اختبار ذاتي — استمع 10 ثوانٍ...');
-        voiceSelfTestTimer = setTimeout(() => { if (voiceSelfTest && voiceSelfTest.active) finishSelfTest(false, null); }, VOICE_SELF_TEST_MS);
-        startVoice(true, false);
+        // v1.3.2: التعليمات تُنطق قبل start()، والاستماع يبدأ بعد انتهائها
+        // فقط — لا نطق أبدًا أثناء جلسة حيّة (كان يلغيها في كل دورة).
+        speakThenListen('تكلّم الآن بصوت واضح', () => {
+          if (!voiceSelfTest || !voiceSelfTest.active) return;
+          voiceSelfTestTimer = setTimeout(() => { if (voiceSelfTest && voiceSelfTest.active) finishSelfTest(false, null); }, VOICE_SELF_TEST_MS);
+          startVoice(true, false);
+        });
       }
 
       function finishSelfTest(heard, transcript) {
@@ -2912,11 +3061,16 @@
         clearTimeout(voiceSelfTestTimer); voiceSelfTestTimer = null;
         const resEl = document.getElementById('voiceSelfTestResult');
         if (resEl) {
-          resEl.innerHTML = heard
-            ? `الميكروفون: فُتح بنجاح ✓<br>النص المستلم: "${escHtml(transcript)}"`
-            : 'الميكروفون: فُتح بنجاح ✓ — لكن لم يصل نص خلال 10 ثوانٍ (تكلّم بصوت أعلى وأقرب).';
+          if (heard) {
+            resEl.innerHTML = `الميكروفون: فُتح بنجاح ✓<br>النص المستلم: "${escHtml(transcript)}"`;
+          } else if (voiceLastError) {
+            // v1.3.2: انتهى بخطأ — اعرض الخطأ الحقيقي بدل «فُتح بنجاح»
+            resEl.textContent = 'الميكروفون: خطأ — ' + voiceLastError.code + ': ' + voiceLastError.msg;
+          } else {
+            resEl.textContent = 'الميكروفون: فُتح بنجاح ✓ — لكن لم يصل نص خلال 10 ثوانٍ (تكلّم بصوت أعلى وأقرب).';
+          }
         }
-        updateVoiceDiag(heard ? 'اختبار ذاتي: نجح — وصل نص.' : 'اختبار ذاتي: الميكروفون يعمل، لم يصل نص.');
+        updateVoiceDiag(heard ? 'اختبار ذاتي: نجح — وصل نص.' : (voiceLastError ? 'اختبار ذاتي: فشل — ' + voiceLastError.code : 'اختبار ذاتي: الميكروفون يعمل، لم يصل نص.'));
         stopVoice();
       }
 
@@ -4220,14 +4374,14 @@
           if (state.entry.studentIdx > 0) state.entry.studentIdx--;
           state.entry.buffer = '';
           renderEntryView();
-          if (document.getElementById('chkSpeakName').checked) speakArabic(getActiveSheetRows()[state.entry.studentIdx].name);
+          if (document.getElementById('chkSpeakName').checked) speakNameSequenced(getActiveSheetRows()[state.entry.studentIdx].name);
         });
         document.getElementById('btnNextStudent').addEventListener('click', () => {
           const rows = getActiveSheetRows();
           if (state.entry.studentIdx < rows.length - 1) state.entry.studentIdx++;
           state.entry.buffer = '';
           renderEntryView();
-          if (document.getElementById('chkSpeakName').checked) speakArabic(rows[state.entry.studentIdx].name);
+          if (document.getElementById('chkSpeakName').checked) speakNameSequenced(rows[state.entry.studentIdx].name);
         });
         document.getElementById('btnJumpFirstEmpty').addEventListener('click', () => {
           const rows = getActiveSheetRows();
@@ -4285,6 +4439,30 @@
         document.getElementById('btnVoiceBrowserEngine').addEventListener('click', () => switchVoiceEngine('browser'));
         document.getElementById('btnVoiceRetryNet').addEventListener('click', () => { clearTimeout(voiceRestartTimer); voiceRestartTimer = null; showVoiceRetryNet(false); startVoice(true, true); });
         document.getElementById('btnVoiceErrDismiss').addEventListener('click', hideVoiceErrBanner);
+        // v1.3.2: أزرار لافتة كابح العاصفة + زر «جرّب ar-DZ»
+        document.getElementById('btnStormNoSpeak').addEventListener('click', () => {
+          const chk = document.getElementById('chkSpeakName');
+          if (chk) chk.checked = false;
+          resetVoiceStorm();
+          showToast('تم إيقاف نطق الأسماء — إعادة المحاولة بدون تداخل.', 'info');
+          startVoice(true, false);
+        });
+        document.getElementById('btnStormGemini').addEventListener('click', () => {
+          if (!getGeminiKeyForVoice()) { showToast('محرك Gemini يحتاج مفتاح Gemini — أدخله من إعدادات الذكاء الاصطناعي.', 'warn'); return; }
+          resetVoiceStorm();
+          switchVoiceEngine('gemini');
+          startVoice(true, false);
+        });
+        document.getElementById('btnStormRetry').addEventListener('click', () => { resetVoiceStorm(); startVoice(true, false); });
+        document.getElementById('btnVoiceTryArDZ').addEventListener('click', () => {
+          const sel = document.getElementById('voiceLangSelect');
+          if (sel) sel.value = 'ar-DZ';
+          state.entry.voiceLang = 'ar-DZ'; persist();
+          voiceLogEvent('lang-try', 'جرّب ar-DZ يدويًا من التشخيص');
+          resetVoiceStorm();
+          updateVoiceDiag('تم التبديل إلى ar-DZ — إعادة التشغيل...');
+          startVoice(true, false);
+        });
         document.getElementById('dirRowBtn').addEventListener('click', () => { state.entry.direction = 'row'; persist(); renderEntryView(); });
         document.getElementById('dirColBtn').addEventListener('click', () => { state.entry.direction = 'col'; persist(); renderEntryView(); });
         document.getElementById('chkAutoAdvance').addEventListener('change', (e) => { state.entry.autoAdvance = e.target.checked; persist(); });

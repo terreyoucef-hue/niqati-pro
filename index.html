@@ -607,7 +607,7 @@
                 <span id="activeFieldLabel" class="text-xs font-bold text-emerald-300">تقويم النشاطات</span>
                 <span id="keypadBufferDisplay" class="text-2xl font-black tracking-wider ltr-num text-white">_</span>
               </div>
-              <button id="btnVoiceSingle" type="button" class="btn-primary px-4 py-3 text-xs flex items-center gap-1.5" data-help="تشغيل الميكروفون لنطق النقطة بالصوت (مثال: ثمانية ونص، عشرة فاصل خمسة وعشرين، غياب مبرر).">
+              <button id="btnVoiceSingle" type="button" class="btn-primary px-4 py-3 text-xs flex items-center gap-1.5" data-help="تشغيل الميكروفون لنطق النقطة بالصوت (مثال: ثمانية ونص، تسعة فاصل خمسة وسبعين، غياب مبرر).">
                 <i data-lucide="mic" class="w-5 h-5"></i>
                 <span>صوت</span>
               </button>
@@ -664,8 +664,8 @@
                   <span>نطق اسم التلميذ تلقائياً</span>
                 </label>
                 <select id="voiceLangSelect" class="input-field !py-2 text-xs font-bold">
+                  <option value="ar-SA" selected>العربية الفصحى</option>
                   <option value="ar-DZ">العربية / الدارجة</option>
-                  <option value="ar-SA">العربية الفصحى</option>
                   <option value="fr-FR">Français</option>
                 </select>
               </div>
@@ -673,15 +673,42 @@
                 <i data-lucide="radio" class="w-4 h-4"></i>
                 <span>تشغيل المساعد الصوتي المتواصل (نطق + تسجيل تلقائي)</span>
               </button>
-              <p class="text-[11px] leading-relaxed" style="color: var(--text-muted)">
-                أوامر صوتية مدعومة: «التالي»، «السابق»، «تراجع»، «غياب مبرر»، «معفى»، «توقف»، أو نطق النقطة مباشرة مثل «ثمانية ونص» أو «خمسطاش فاصل خمسة وعشرين».
+              <p id="voiceHintText" class="text-[11px] leading-relaxed" style="color: var(--text-muted)">
+                أوامر صوتية مدعومة: «التالي»، «السابق»، «تراجع»، «غياب مبرر»، «معفى»، «توقف»، أو نطق النقطة مباشرة مثل «ثمانية ونص» أو «تسعة فاصل خمسة وسبعين».
               </p>
               <div id="voiceDiagBox" class="card-elevated p-3 text-[11px] leading-relaxed space-y-1">
                 <div class="font-bold text-amber-300">تشخيص الصوت:</div>
                 <div id="voiceDiagSupport">الدعم: …</div>
                 <div id="voiceDiagLang">اللغة: …</div>
                 <div id="voiceDiagPerm">إذن الميكروفون: …</div>
+                <div id="voiceDiagWarmup">تحمية الميكروفون: لم تُطلب بعد</div>
+                <div id="voiceDiagEngine">المحرك: متصفح Chrome (SpeechRecognition)</div>
                 <div id="voiceDiagLast">آخر حالة: جاهز — اضغط زر الصوت للبدء.</div>
+                <div id="voiceDiagErr" class="text-rose-300 font-bold">آخر خطأ: —</div>
+                <div id="voiceDiagErrTime">وقت آخر خطأ: —</div>
+                <div id="voiceDiagCounts">الأخطاء: 0 • إعادات التشغيل: 0 • محاولات جسيمة متتالية: 0</div>
+                <div id="voiceEventLog" class="pt-1 border-t border-white/10 space-y-0.5 max-h-28 overflow-y-auto"><div>لا أحداث بعد — ستظهر هنا رموز الأخطاء وأوقاتها.</div></div>
+              </div>
+              <div id="voiceErrBanner" class="hidden card-elevated p-3 text-[11px] leading-relaxed border-rose-400/50">
+                <div class="flex items-start justify-between gap-2">
+                  <span id="voiceErrBannerText" class="text-rose-300 font-bold"></span>
+                  <button id="btnVoiceErrDismiss" type="button" class="text-rose-300 font-black px-1" aria-label="إخفاء رسالة الخطأ">✕</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button id="btnVoiceSelfTest" type="button" class="btn-ghost py-2 text-xs font-bold">اختبار الصوت (10 ثوانٍ)</button>
+                <button id="btnCopyVoiceDiag" type="button" class="btn-ghost py-2 text-xs font-bold">نسخ التشخيص</button>
+              </div>
+              <div id="voiceSelfTestResult" class="text-[11px] leading-relaxed card-elevated p-2.5"></div>
+              <button id="btnVoiceRetryNet" type="button" class="hidden btn-primary w-full py-2 text-xs font-bold">إعادة المحاولة (الاتصال)</button>
+              <button id="btnVoiceGeminiEngine" type="button" class="hidden btn-primary w-full py-2 text-xs font-bold !bg-violet-600">جرّب محرك Gemini</button>
+              <button id="btnVoiceBrowserEngine" type="button" class="hidden btn-ghost w-full py-2 text-xs font-bold">العودة إلى محرك المتصفح</button>
+              <div class="card-elevated p-3 text-[11px] leading-relaxed space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-emerald-300">سجل آخر التسجيلات الصوتية:</span>
+                  <button id="btnVoiceUndo" type="button" class="hidden btn-ghost px-2 py-1 text-[11px] font-bold">تراجع عن الأخيرة</button>
+                </div>
+                <div id="voiceLogBox" class="space-y-0.5"><div>لا تسجيلات صوتية بعد في هذه الجلسة.</div></div>
               </div>
             </div>
 
@@ -1194,6 +1221,8 @@
       if (!state.aiConfig.keys) state.aiConfig.keys = { gemini: '', openai: '', nemotron: '' };
       if (state.aiConfig.apiKey && !state.aiConfig.keys[state.aiConfig.provider]) state.aiConfig.keys[state.aiConfig.provider] = state.aiConfig.apiKey;
       if (state.aiConfig.lastVerifiedAt === undefined) state.aiConfig.lastVerifiedAt = null;
+      if (!state.entry) state.entry = defaultState.entry;
+      if (state.entry.voiceLang === undefined) state.entry.voiceLang = null; // اختيار اللغة الصريح للمستخدم (الافتراضي ar-SA)
       if (!state.certConfig) state.certConfig = defaultState.certConfig;
       if (!state.remarksConfig) state.remarksConfig = defaultState.remarksConfig; if (!Array.isArray(state.reportBank)) state.reportBank = []; if (!state.reportTerm) state.reportTerm = 'الفصل الأول'; if (state.reportGroup === undefined) state.reportGroup = '';
 
@@ -2019,6 +2048,8 @@
         document.getElementById('chkNoDecimal').checked = state.entry.noDecimal;
         document.getElementById('dirRowBtn').classList.toggle('active', state.entry.direction === 'row');
         document.getElementById('dirColBtn').classList.toggle('active', state.entry.direction === 'col');
+        updateVoiceHints();
+        syncVoiceLangSelect();
         updateTopProgress();
       }
 
@@ -2036,7 +2067,7 @@
           }
         }
         if (num < 0 || num > maxS) {
-          showToast(`النقطة يجب أن تكون بين 0 و ${maxS}`, 'error');
+          showToast(num > maxS ? `القيمة ${num} فوق سلم /${maxS} — لم تُسجَّل.` : `النقطة يجب أن تكون بين 0 و ${maxS}`, 'error');
           return null;
         }
         return Number(num.toFixed(2));
@@ -2149,12 +2180,177 @@
         } catch (e) {}
       }
 
-      // Speech Recognition (Voice Dictation)
+      // ==========================================================
+      // Speech Recognition (Voice Dictation) — v1.3
+      // قواعد موثّقة (مواصفة تحليل الفيديو v1.3):
+      // 1) اللغة الافتراضية ar-SA (مواءمةً مع TTS)؛ سلسلة تجاوز
+      //    ar-SA ← ar-EG ← ar-DZ عند language-not-supported فقط.
+      // 2) «فاصل/فاصلة/نقطة» = نقطة عشرية، وكلمات الكسر بعدها
+      //    تُحسب كسرًا عشريًا («عشرة فاصل خمسة» = 10.5) — قاعدة
+      //    موحّدة مع المنصة الموحدة.
+      // 3) صيغة الوقت «عدد:دقائق» تُفسَّر كوقت («10:30» = 10.5).
+      // 4) «آخر حالة» و«آخر خطأ» حقول مستقلة نهائيًا: stopVoice()
+      //    يغيّر «آخر حالة» فقط ولا يمس «آخر خطأ» أبدًا.
+      // ==========================================================
+      const VOICE_LANG_CHAIN = ['ar-SA', 'ar-EG', 'ar-DZ'];
+      const VOICE_TRANSIENT_ERRORS = ['no-speech', 'aborted'];
+      const VOICE_SEVERE_ERRORS = ['not-allowed', 'service-not-allowed', 'language-not-supported', 'network', 'audio-capture'];
+      const VOICE_MAX_SEVERE = 10; // محاولات جسيمة متتالية قبل التوقف النهائي مع عرض الخطأ كاملًا
+      const VOICE_RESTART_MS = 650;
+      const VOICE_LANG_SWITCH_MS = 400;
+      const VOICE_SELF_TEST_MS = 10000;
+      const VOICE_GEMINI_RECORD_MS = 6000;
+
       let recognition = null;
       let continuousVoice = false;
-      let voiceErrCount = 0;
-      let voiceLangFallbackDone = false;
+      let voiceErrCount = 0;            // مجموع الأخطاء في الجلسة (للعرض فقط — لا يُصفَّر عند النجاح)
+      let voiceRestartCount = 0;        // عدد إعادات التشغيل (للعرض)
+      let voiceConsecutiveSevere = 0;   // محاولات جسيمة متتالية من نفس النوع
+      let voiceLastSevereCode = '';
+      let voiceLangTried = [];          // اللغات المجرَّبة في سلسلة التجاوز الحالية
+      let voiceEvents = [];             // آخر 10 أحداث {time, code, msg, lang, mode}
+      let voiceLog = [];                // آخر 10 تسجيلات صوتية {raw, val, studentIdx, field, prev}
+      let voiceRestartTimer = null;     // مقبض مؤقت إعادة التشغيل (يُلغى عند الإيقاف)
+      let voiceLangTimer = null;        // مقبض مؤقت تبديل اللغة (يُلغى عند الإيقاف)
+      let voiceSelfTestTimer = null;    // مقبض مؤقت الاختبار الذاتي
+      let voiceGeminiTimer = null;      // مقبض مؤقت تسجيل/إعادة Gemini
+      let voiceSingleRetryDone = false; // محاولة تلقائية واحدة في الوضع المفرد
+      let voiceStopping = false;        // حارس: إيقاف صريح — يمنع أي إعادة تشغيل لاحقة
+      let voiceBusy = false;            // حارس: بدء جارٍ — يمنع البدء المزدوج
+      let voiceWarmupState = 'لم تُطلب بعد'; // 'تمت التحمية ✓' | 'رُفض الإذن ✗'
+      let voiceWarmupDone = false;
+      let voiceEngine = 'browser';      // 'browser' | 'gemini'
+      let voiceGeminiFailCount = 0;     // فشلان متتاليان خدمة/شبكة ← عرض خيار Gemini
+      let voiceGeminiOfferShown = false;
+      let voiceMediaRecorder = null;    // مسجّل محرك Gemini
+      let voiceGeminiStream = null;
+      let voiceSelfTest = null;         // {active, heard}
 
+      function voiceNowTime() {
+        const d = new Date();
+        const p = n => String(n).padStart(2, '0');
+        return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+      }
+
+      function getVoiceLang() {
+        // الافتراضي ar-SA؛ اختيار المستخدم الصريح محفوظ في state.entry.voiceLang ولا يُكتب فوقه أبدًا
+        return (state.entry && state.entry.voiceLang) || 'ar-SA';
+      }
+
+      function syncVoiceLangSelect() {
+        // لا تلمس المنتقي أثناء جلسة صوتية نشطة — فقد يكون التبديل التلقائي قد غيّر لغتها
+        if (continuousVoice || recognition) return;
+        const sel = document.getElementById('voiceLangSelect');
+        if (sel) sel.value = getVoiceLang();
+      }
+
+      function clearVoiceTimers() {
+        [voiceRestartTimer, voiceLangTimer, voiceSelfTestTimer, voiceGeminiTimer].forEach(t => { if (t) clearTimeout(t); });
+        voiceRestartTimer = voiceLangTimer = voiceSelfTestTimer = voiceGeminiTimer = null;
+      }
+
+      function setVoiceBusyUI(on) {
+        voiceBusy = on;
+        ['btnVoiceSingle', 'btnVoiceContinuous'].forEach(id => {
+          const b = document.getElementById(id);
+          if (b) b.classList.toggle('opacity-60', on);
+        });
+      }
+
+      function setVoiceIdleUI() {
+        const btnSingle = document.getElementById('btnVoiceSingle');
+        const btnCont = document.getElementById('btnVoiceContinuous');
+        const pill = document.getElementById('voiceStatusPill');
+        if (btnSingle) btnSingle.classList.remove('pulse-mic', '!bg-rose-600');
+        if (btnCont) {
+          btnCont.classList.remove('!bg-rose-600');
+          btnCont.innerHTML = '<i data-lucide="radio" class="w-4 h-4"></i><span>تشغيل المساعد الصوتي المتواصل (نطق + تسجيل تلقائي)</span>';
+        }
+        if (pill) { pill.textContent = 'متوقف'; pill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-white/10'; }
+        if (window.lucide) lucide.createIcons();
+      }
+
+      // ---- سجل الأحداث و«آخر خطأ» (مستقلان عن «آخر حالة» نهائيًا) ----
+      function voiceLogEvent(code, msg, lang) {
+        voiceEvents.unshift({
+          time: voiceNowTime(), code, msg,
+          lang: lang || (recognition ? recognition.lang : getVoiceLang()),
+          mode: (voiceSelfTest && voiceSelfTest.active) ? 'اختبار ذاتي' : (continuousVoice ? 'متواصل' : 'مفرد')
+        });
+        if (voiceEvents.length > 10) voiceEvents.length = 10;
+        renderVoiceEvents();
+      }
+
+      function renderVoiceEvents() {
+        const box = document.getElementById('voiceEventLog');
+        if (!box) return;
+        box.innerHTML = voiceEvents.length
+          ? voiceEvents.map(e => `<div>• ${escHtml(e.time)} — ${escHtml(e.code)}: ${escHtml(e.msg)} (${escHtml(e.lang)}، ${escHtml(e.mode)})</div>`).join('')
+          : '<div>لا أحداث بعد — ستظهر هنا رموز الأخطاء وأوقاتها.</div>';
+      }
+
+      function setVoiceError(code, msgAr) {
+        // فصل الحقول: «آخر خطأ» و«وقت آخر خطأ» لا يمسّهما stopVoice() أبدًا
+        voiceErrCount++;
+        const errEl = document.getElementById('voiceDiagErr');
+        const timeEl = document.getElementById('voiceDiagErrTime');
+        if (errEl) errEl.textContent = 'آخر خطأ: ' + code + ' — ' + msgAr;
+        if (timeEl) timeEl.textContent = 'وقت آخر خطأ: ' + voiceNowTime();
+        voiceLogEvent(code, msgAr);
+        updateVoiceCounts();
+        showVoiceErrBanner(code, msgAr);
+      }
+
+      function updateVoiceCounts() {
+        const c = document.getElementById('voiceDiagCounts');
+        if (c) c.textContent = `الأخطاء: ${voiceErrCount} • إعادات التشغيل: ${voiceRestartCount} • محاولات جسيمة متتالية: ${voiceConsecutiveSevere}`;
+      }
+
+      function showVoiceErrBanner(code, msgAr) {
+        const b = document.getElementById('voiceErrBanner');
+        if (!b) return;
+        b.classList.remove('hidden');
+        const t = document.getElementById('voiceErrBannerText');
+        if (t) t.textContent = code + ' — ' + msgAr;
+      }
+
+      function hideVoiceErrBanner() {
+        const b = document.getElementById('voiceErrBanner');
+        if (b) b.classList.add('hidden');
+      }
+
+      function showVoiceRetryNet(show) {
+        const b = document.getElementById('btnVoiceRetryNet');
+        if (b) b.classList.toggle('hidden', !show);
+      }
+
+      // ---- تحمية الميكروفون (مرة واحدة، بنقرة المستخدم) ----
+      async function warmupMic() {
+        if (voiceWarmupDone) return true;
+        if (voiceWarmupState === 'رُفض الإذن ✗') return false;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          voiceWarmupState = 'غير متاح على هذا المتصفح';
+          updateVoiceDiag();
+          return false;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach(tr => tr.stop());
+          voiceWarmupDone = true;
+          voiceWarmupState = 'تمت التحمية ✓';
+          updateVoiceDiag();
+          return true;
+        } catch (e) {
+          voiceWarmupState = 'رُفض الإذن ✗';
+          updateVoiceDiag();
+          const msg = 'رفض إذن الميكروفون — اسمح للمتصفح بالوصول إلى الميكروفون من إعدادات الموقع ثم أعد المحاولة.';
+          setVoiceError('not-allowed', msg);
+          showToast(msg, 'error');
+          return false;
+        }
+      }
+
+      // ---- تحليل الأرقام المنطوقة (قاعدة موحّدة موثّقة) ----
       function parseSpokenArabicGrade(transcript) {
         let t = transcript.trim().toLowerCase();
         t = t.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g, '.');
@@ -2163,6 +2359,13 @@
         if (/السابق|رجوع|تراجع|précédent/.test(t)) return { cmd: 'PREV' };
         if (/غياب|غائب|غ م|absent/.test(t)) return { val: 'غ م' };
         if (/معفى|معفي|dispensé/.test(t)) return { val: 'معفى' };
+
+        // صيغة الوقت «عدد:دقائق» تُفسَّر كوقت: 10:30 ← 10.5، 10:15 ← 10.25، 10:45 ← 10.75
+        const timeMatch = t.match(/(\d{1,2}):(\d{1,2})/);
+        if (timeMatch) {
+          const mins = Number(timeMatch[2]);
+          if (mins >= 0 && mins < 60) return { val: Number((Number(timeMatch[1]) + mins / 60).toFixed(2)) };
+        }
 
         const wordsMap = {
           'صفر': 0, 'واحد': 1, 'اثنان': 2, 'اثنين': 2, 'زوج': 2, 'ثلاثة': 3, 'ثلاثه': 3,
@@ -2216,65 +2419,162 @@
         return null;
       }
 
+      // ---- سجل آخر 10 تسجيلات + التراجع ----
+      function recordVoiceGrade(raw, val) {
+        const rows = getActiveSheetRows();
+        const idx = state.entry.studentIdx;
+        const field = state.entry.activeField;
+        const prev = rows[idx] ? rows[idx][field] : '';
+        voiceLog.unshift({ raw, val, studentIdx: idx, field, prev });
+        if (voiceLog.length > 10) voiceLog.length = 10;
+        renderVoiceLog();
+      }
+
+      function renderVoiceLog() {
+        const box = document.getElementById('voiceLogBox');
+        const btn = document.getElementById('btnVoiceUndo');
+        if (box) {
+          box.innerHTML = voiceLog.length
+            ? voiceLog.map(e => `<div>• سُمعت: "${escHtml(e.raw)}" ← سُجّلت: <b class="ltr-num">${escHtml(e.val)}</b></div>`).join('')
+            : '<div>لا تسجيلات صوتية بعد في هذه الجلسة.</div>';
+        }
+        if (btn) btn.classList.toggle('hidden', !voiceLog.length);
+      }
+
+      function undoLastVoiceGrade() {
+        const last = voiceLog.shift();
+        if (!last) return;
+        const rows = getActiveSheetRows();
+        if (rows[last.studentIdx]) {
+          rows[last.studentIdx][last.field] = last.prev;
+          const avg = computeStudentAvg(rows[last.studentIdx]);
+          if (avg !== null) rows[last.studentIdx].remark = getRemarkForAvg(avg);
+          persist();
+          renderEntryView();
+          showToast(`تم التراجع عن آخر تسجيلة صوتية (${last.val}).`, 'info');
+        }
+        renderVoiceLog();
+      }
+
+      // ---- معالجة نص مسموع واحد (مشتركة بين محرك المتصفح ومحرك Gemini) ----
+      function handleVoiceTranscript(transcript, source) {
+        if (voiceSelfTest && voiceSelfTest.active) { finishSelfTest(true, transcript); return 'selftest'; }
+        const parsed = parseSpokenArabicGrade(transcript);
+        updateVoiceDiag('آخر ما سُمع' + (source === 'gemini' ? ' (Gemini)' : '') + ': "' + transcript + '"');
+        if (!parsed) {
+          showToast(`لم يتم التعرف على نقطة من: "${transcript}"`, 'warn');
+          return 'unparsed';
+        }
+        if (parsed.cmd === 'STOP') { stopVoice(); showToast('تم إيقاف المساعد الصوتي.', 'info'); return 'stop'; }
+        if (parsed.cmd === 'NEXT') { advanceCursor(true); renderEntryView(); return 'next'; }
+        if (parsed.cmd === 'PREV') { if (state.entry.studentIdx > 0) state.entry.studentIdx--; renderEntryView(); return 'prev'; }
+        if (parsed.val !== undefined) {
+          if (typeof parsed.val === 'number' && (parsed.val < 0 || parsed.val > state.workbook.scale)) {
+            // رفض مرئي فوق المقياس — بلا صمت وبلا إيقاف للمساعد
+            showToast(`القيمة ${parsed.val} فوق سلم /${state.workbook.scale} — لم تُسجَّل.`, 'error');
+            voiceLogEvent('over-scale', `القيمة ${parsed.val} فوق سلم /${state.workbook.scale}`);
+            return 'overscale';
+          }
+          recordVoiceGrade(transcript, parsed.val);
+          showToast(`تم تسجيل: ${parsed.val} (سُمعت: "${transcript}")`, 'success');
+          commitGrade(parsed.val, true);
+          return 'grade';
+        }
+        return 'none';
+      }
+
+      // ---- البدء (متزامن من النقرة؛ التحمية مرة واحدة قبل أول start) ----
       function startVoice(isContinuous, isAutoRestart) {
-        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-        const btnSingle = document.getElementById('btnVoiceSingle');
-        const btnCont = document.getElementById('btnVoiceContinuous');
+        // نقرة الإيقاف: الضغط على زر المتواصل أثناء عمله يوقفه
+        if (!isAutoRestart && continuousVoice && isContinuous) { stopVoice(); return; }
+        if (voiceBusy) return; // حارس البدء المزدوج
+        // تنظيف أي جلسة سابقة (بلا مسح «آخر خطأ»)
+        if (!isAutoRestart && !(voiceSelfTest && voiceSelfTest.active)) stopVoice();
+        voiceStopping = false;
+        setVoiceBusyUI(true);
         const pill = document.getElementById('voiceStatusPill');
+        if (pill) pill.textContent = 'جارٍ التشغيل...';
+        updateVoiceDiag('جارٍ التشغيل...');
+        if (!voiceWarmupDone) {
+          warmupMic().then(ok => {
+            if (!ok || voiceStopping) { setVoiceBusyUI(false); setVoiceIdleUI(); return; }
+            startVoiceInternal(isContinuous, isAutoRestart);
+          });
+          return;
+        }
+        startVoiceInternal(isContinuous, isAutoRestart);
+      }
+
+      function teardownRecognition() {
+        if (recognition) {
+          // فصل المعالجات أولًا حتى لا يولّد abort() خطأ «aborted» يلوّث العدّاد
+          try { recognition.onresult = null; recognition.onerror = null; recognition.onend = null; recognition.onstart = null; } catch (e) {}
+          try { recognition.abort(); } catch (e) {}
+          recognition = null;
+        }
+      }
+
+      function startVoiceInternal(isContinuous, isAutoRestart) {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
+          setVoiceBusyUI(false);
           const isWebView = location.protocol === 'file:' || /; wv\)|WebView/i.test(navigator.userAgent || '');
           const msg = isWebView
             ? 'الصوت لا يعمل داخل التطبيق المثبّت (WebView) — افتح المنصة من متصفح Chrome على الرابط الحي.'
             : 'المتصفح لا يدعم التعرف الصوتي، استخدم Chrome أو Edge.';
+          setVoiceError('unsupported', msg);
           showToast(msg, 'warn');
-          updateVoiceDiag(msg);
+          setVoiceIdleUI();
           return;
         }
-        if (recognition && continuousVoice && isContinuous) {
-          stopVoice();
-          return;
+        if (voiceEngine === 'gemini') { startGeminiVoice(isContinuous, isAutoRestart); return; }
+        // حارس البدء: إيقاف أي معرّف سابق أولًا (لمنع InvalidStateError الصامت)
+        teardownRecognition();
+        if (!isAutoRestart) {
+          voiceErrCount = 0; voiceConsecutiveSevere = 0; voiceLastSevereCode = '';
+          voiceSingleRetryDone = false; voiceLangTried = []; voiceGeminiFailCount = 0;
+          hideVoiceErrBanner(); updateVoiceCounts();
         }
-        if (!isAutoRestart) { voiceErrCount = 0; voiceLangFallbackDone = false; }
+        voiceStopping = false;
         continuousVoice = isContinuous;
         recognition = new SR();
-        recognition.lang = document.getElementById('voiceLangSelect').value;
+        // مصدر اللغة هو المنتقي (يُزامَن مع اختيار المستخدم عند عدم وجود جلسة) — لا getVoiceLang() مباشرةً
+        // حتى يثبت التبديل التلقائي (ar-SA ← ar-EG ← ar-DZ) في إعادة التشغيل التالية
+        const selLang = document.getElementById('voiceLangSelect');
+        recognition.lang = (selLang && selLang.value) || getVoiceLang();
         recognition.interimResults = false;
         recognition.continuous = false;
 
-        btnSingle.classList.add('pulse-mic', '!bg-rose-600');
-        pill.textContent = '🎙️ يستمع الآن...';
-        pill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-rose-500 text-white font-bold';
-        if (isContinuous) {
+        const btnSingle = document.getElementById('btnVoiceSingle');
+        const btnCont = document.getElementById('btnVoiceContinuous');
+        const pill = document.getElementById('voiceStatusPill');
+        if (btnSingle) btnSingle.classList.add('pulse-mic', '!bg-rose-600');
+        if (pill) { pill.textContent = 'جارٍ الاستماع — ' + recognition.lang + '...'; pill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-rose-500 text-white font-bold'; }
+        if (isContinuous && btnCont) {
           btnCont.innerHTML = '<i data-lucide="square" class="w-4 h-4"></i><span>إيقاف المساعد الصوتي</span>';
           btnCont.classList.add('!bg-rose-600');
           if (window.lucide) lucide.createIcons();
         }
-        updateVoiceDiag('يستمع الآن...');
+        updateVoiceDiag('جارٍ الاستماع — ' + recognition.lang);
+
+        recognition.onstart = () => {
+          setVoiceBusyUI(false);
+          if (voiceSelfTest && voiceSelfTest.active) speakArabic('تكلّم الآن بصوت واضح');
+          updateVoiceDiag('جارٍ الاستماع — ' + (recognition ? recognition.lang : getVoiceLang()));
+        };
 
         recognition.onresult = (event) => {
-          voiceErrCount = 0;
+          setVoiceBusyUI(false);
+          voiceConsecutiveSevere = 0; voiceLastSevereCode = '';
+          hideVoiceErrBanner(); // نجاح — امسح لافتة الخطأ
           const transcript = event.results[0][0].transcript;
-          const parsed = parseSpokenArabicGrade(transcript);
-          updateVoiceDiag('آخر ما سُمع: "' + transcript + '"');
-          if (!parsed) {
-            showToast(`لم يتم التعرف على نقطة من: "${transcript}"`, 'warn');
-          } else if (parsed.cmd === 'STOP') {
-            stopVoice();
-            showToast('تم إيقاف المساعد الصوتي.', 'info');
-            return;
-          } else if (parsed.cmd === 'NEXT') {
-            advanceCursor(true); renderEntryView();
-          } else if (parsed.cmd === 'PREV') {
-            if (state.entry.studentIdx > 0) state.entry.studentIdx--;
-            renderEntryView();
-          } else if (parsed.val !== undefined) {
-            showToast(`تم تسجيل: ${parsed.val} (سُمعت: "${transcript}")`, 'success');
-            commitGrade(parsed.val, true);
-          }
+          handleVoiceTranscript(transcript, 'browser');
         };
+
         recognition.onerror = (event) => {
           const err = (event && event.error) || 'unknown';
-          voiceErrCount++;
+          const lang = recognition ? recognition.lang : getVoiceLang();
+          setVoiceBusyUI(false);
           const msgs = {
             'not-allowed': 'رفض إذن الميكروفون — اسمح للمتصفح بالوصول إلى الميكروفون من إعدادات الموقع.',
             'service-not-allowed': 'خدمة التعرف الصوتي مرفوضة على هذا الجهاز — تحقق من إعدادات المتصفح.',
@@ -2285,57 +2585,399 @@
             'aborted': 'أُلغي الاستماع.'
           };
           const msg = msgs[err] || ('خطأ في التعرف الصوتي (' + err + ').');
-          updateVoiceDiag(msg);
-          // Fallback ar-DZ → ar-SA once, then retry in continuous mode
-          if (err === 'language-not-supported' && !voiceLangFallbackDone && recognition && recognition.lang === 'ar-DZ') {
-            voiceLangFallbackDone = true;
-            voiceErrCount = 0;
-            const sel = document.getElementById('voiceLangSelect');
-            sel.value = 'ar-SA';
-            const wasContinuous = continuousVoice;
-            stopVoice();
-            showToast('الدارجة (ar-DZ) غير مدعومة على هذا الجهاز — تم التبديل تلقائيًا إلى العربية الفصحى (ar-SA).', 'warn');
-            if (wasContinuous) setTimeout(() => startVoice(true, true), 400);
-            return;
-          }
-          showToast(msg, 'error');
-          if (voiceErrCount >= 3) {
-            const wasContinuous = continuousVoice;
-            stopVoice();
-            if (wasContinuous) showToast('توقف المساعد الصوتي بعد 3 أخطاء متتالية — راجع التشخيص أدناه وأعد المحاولة.', 'error');
-            return;
-          }
-          if (!continuousVoice) stopVoice();
-        };
-        recognition.onend = () => {
-          if (continuousVoice && voiceErrCount < 3) {
-            setTimeout(() => { if (continuousVoice && voiceErrCount < 3) startVoice(true, true); }, 650);
+          const isTransient = VOICE_TRANSIENT_ERRORS.includes(err);
+          const isSevere = VOICE_SEVERE_ERRORS.includes(err);
+          if (isSevere) {
+            voiceConsecutiveSevere = (voiceLastSevereCode === err) ? voiceConsecutiveSevere + 1 : 1;
+            voiceLastSevereCode = err;
+            if (err === 'service-not-allowed' || err === 'network') {
+              voiceGeminiFailCount++;
+              if (voiceGeminiFailCount >= 2) maybeOfferGeminiEngine();
+            }
           } else {
-            stopVoice();
+            voiceConsecutiveSevere = 0; voiceLastSevereCode = '';
           }
+          setVoiceError(err, msg); // يُسجَّل في «آخر خطأ» مع وقته — ولا يُمحى لاحقًا إلا بنجاح أو مسح يدوي
+
+          // سلسلة تجاوز اللغة: ar-SA ← ar-EG ← ar-DZ عند language-not-supported فقط
+          if (err === 'language-not-supported') {
+            const chain = VOICE_LANG_CHAIN;
+            const curIdx = chain.indexOf(lang);
+            let nextLang = null;
+            if (curIdx >= 0 && curIdx < chain.length - 1) nextLang = chain[curIdx + 1];
+            else if (curIdx < 0) nextLang = chain[0];
+            if (nextLang && !voiceLangTried.includes(nextLang)) {
+              voiceLangTried.push(nextLang);
+              voiceConsecutiveSevere = 0; voiceLastSevereCode = '';
+              const sel = document.getElementById('voiceLangSelect');
+              if (sel) sel.value = nextLang; // تبديل تلقائي للجلسة فقط — لا يُحفظ كاختيار صريح للمستخدم
+              const wasContinuous = continuousVoice;
+              teardownRecognition();
+              showToast(`اللغة ${lang} غير مدعومة على هذا الجهاز — تم التبديل تلقائيًا إلى ${nextLang}.`, 'warn');
+              updateVoiceDiag(`تم التبديل إلى ${nextLang} — إعادة التشغيل...`);
+              voiceLangTimer = setTimeout(() => {
+                if (voiceStopping) return;
+                if (wasContinuous) startVoice(true, true);
+                else startVoice(false, true);
+              }, VOICE_LANG_SWITCH_MS);
+              return;
+            }
+            // نفدت السلسلة — توقف نهائي مع عرض الخطأ كاملًا
+            showToast(msg + ' جرّبت كل اللغات المتاحة (ar-SA ثم ar-EG ثم ar-DZ).', 'error');
+            failSelfTestIfActive(err, msg);
+            stopVoice();
+            return;
+          }
+
+          // أخطاء الإذن/الخدمة: إرشاد واضح ولا إعادة تلقائية (بلا إذن تصبح حلقة عبثية)
+          if (err === 'not-allowed' || err === 'service-not-allowed') {
+            showToast(msg, 'error');
+            failSelfTestIfActive(err, msg);
+            stopVoice();
+            return;
+          }
+
+          // الشبكة: عرض «تحقق من الاتصال» + زر إعادة محاولة، واستئناف تلقائي عند عودته
+          if (err === 'network') {
+            showToast('تحقق من الاتصال بالإنترنت — سيستأنف المساعد تلقائيًا عند عودته.', 'error');
+            showVoiceRetryNet(true);
+            if (voiceConsecutiveSevere >= VOICE_MAX_SEVERE) {
+              showToast('توقف المساعد بعد 10 محاولات — تحقق من الاتصال ثم أعد التشغيل.', 'error');
+              failSelfTestIfActive(err, msg);
+              stopVoice();
+              return;
+            }
+            if (continuousVoice) { scheduleRestart(); return; }
+            if (!voiceSingleRetryDone) { voiceSingleRetryDone = true; scheduleRestartSingle(); return; }
+            stopVoice();
+            return;
+          }
+
+          if (err === 'audio-capture') {
+            showToast(msg, 'error');
+            if (voiceConsecutiveSevere >= VOICE_MAX_SEVERE) {
+              failSelfTestIfActive(err, msg);
+              stopVoice();
+              return;
+            }
+            if (continuousVoice) { scheduleRestart(); return; }
+            if (!voiceSingleRetryDone) { voiceSingleRetryDone = true; scheduleRestartSingle(); return; }
+            stopVoice();
+            return;
+          }
+
+          // عابر (no-speech / aborted / غير معروف): إعادة بعد 650ms مع عدّاد مرئي — بلا توقف نهائي
+          if (isTransient || !isSevere) {
+            if (continuousVoice) { scheduleRestart(); return; }
+            if (!voiceSingleRetryDone) { voiceSingleRetryDone = true; scheduleRestartSingle(); return; }
+            stopVoice();
+            return;
+          }
+          stopVoice();
         };
+
+        recognition.onend = () => {
+          setVoiceBusyUI(false);
+          if (voiceStopping) return;
+          if (continuousVoice) { scheduleRestart(); return; }
+          stopVoice();
+        };
+
         try { recognition.start(); } catch (e) {
-          showToast('تعذّر تشغيل الميكروفون: ' + (e.message || e.name || 'خطأ غير معروف'), 'error');
-          updateVoiceDiag('تعذّر تشغيل الميكروفون: ' + (e.message || e.name || 'خطأ غير معروف'));
+          setVoiceBusyUI(false);
+          const msg = 'تعذّر تشغيل الميكروفون: ' + (e.message || e.name || 'خطأ غير معروف');
+          setVoiceError('start-failed', msg);
+          showToast(msg, 'error');
+          failSelfTestIfActive('start-failed', msg);
           stopVoice();
         }
       }
 
-      function stopVoice() {
-        continuousVoice = false;
-        if (recognition) { try { recognition.stop(); } catch (e) {} recognition = null; }
-        const btnSingle = document.getElementById('btnVoiceSingle');
-        const btnCont = document.getElementById('btnVoiceContinuous');
-        const pill = document.getElementById('voiceStatusPill');
-        btnSingle.classList.remove('pulse-mic', '!bg-rose-600');
-        btnCont.classList.remove('!bg-rose-600');
-        btnCont.innerHTML = '<i data-lucide="radio" class="w-4 h-4"></i><span>تشغيل المساعد الصوتي المتواصل (نطق + تسجيل تلقائي)</span>';
-        pill.textContent = 'متوقف';
-        pill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-white/10';
-        updateVoiceDiag('متوقف');
-        if (window.lucide) lucide.createIcons();
+      function scheduleRestart() {
+        clearTimeout(voiceRestartTimer);
+        voiceRestartTimer = setTimeout(() => {
+          if (voiceStopping || !continuousVoice) return;
+          voiceRestartCount++;
+          updateVoiceCounts();
+          updateVoiceDiag(`إعادة تشغيل — محاولة ${voiceRestartCount}...`);
+          startVoice(true, true);
+        }, VOICE_RESTART_MS);
       }
 
+      function scheduleRestartSingle() {
+        clearTimeout(voiceRestartTimer);
+        voiceRestartTimer = setTimeout(() => {
+          if (voiceStopping || continuousVoice) return;
+          voiceRestartCount++;
+          updateVoiceCounts();
+          startVoice(false, true);
+        }, VOICE_RESTART_MS);
+      }
+
+      function stopVoice() {
+        voiceStopping = true;
+        setVoiceBusyUI(false);
+        continuousVoice = false;
+        clearVoiceTimers();
+        teardownRecognition();
+        stopGeminiRecorder();
+        if (voiceSelfTest && voiceSelfTest.active) voiceSelfTest.active = false;
+        setVoiceIdleUI();
+        // يغيّر «آخر حالة» فقط — لا يمس «آخر خطأ» ولا وقته ولا سجل الأحداث أبدًا
+        updateVoiceDiag('متوقف');
+      }
+
+      function stopGeminiRecorder() {
+        if (voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') { try { voiceMediaRecorder.stop(); } catch (e) {} }
+        voiceMediaRecorder = null;
+        stopGeminiStream();
+      }
+
+      function stopGeminiStream() {
+        if (voiceGeminiStream) { try { voiceGeminiStream.getTracks().forEach(t => t.stop()); } catch (e) {} voiceGeminiStream = null; }
+      }
+
+      // ---- محرك Gemini البديل للصوت (بعد فشلين خدمة/شبكة، إن وُجد مفتاح) ----
+      function getGeminiKeyForVoice() {
+        if (!state.aiConfig) return '';
+        if (state.aiConfig.keys && state.aiConfig.keys.gemini) return state.aiConfig.keys.gemini;
+        if (state.aiConfig.provider === 'gemini' && state.aiConfig.apiKey) return state.aiConfig.apiKey;
+        return '';
+      }
+
+      function maybeOfferGeminiEngine() {
+        if (voiceGeminiOfferShown || voiceEngine === 'gemini') return;
+        if (!getGeminiKeyForVoice()) return;
+        voiceGeminiOfferShown = true;
+        const b = document.getElementById('btnVoiceGeminiEngine');
+        if (b) b.classList.remove('hidden');
+        showToast('تعذّر التعرف عبر المتصفح مرتين — جرّب محرك Gemini (يستخدم مفتاحك المدخل).', 'warn');
+        updateVoiceDiag('فشل محرك المتصفح مرتين — خيار «جرّب محرك Gemini» متاح أدناه.');
+      }
+
+      function switchVoiceEngine(engine) {
+        stopVoice();
+        voiceEngine = engine;
+        voiceGeminiFailCount = 0;
+        const g = document.getElementById('btnVoiceGeminiEngine');
+        const b = document.getElementById('btnVoiceBrowserEngine');
+        if (g) g.classList.toggle('hidden', engine !== 'browser' || !voiceGeminiOfferShown);
+        if (b) b.classList.toggle('hidden', engine !== 'gemini');
+        updateVoiceDiag(engine === 'gemini' ? 'المحرك الحالي: Gemini — اضغط زر الصوت للتسجيل.' : 'المحرك الحالي: متصفح Chrome.');
+        showToast(engine === 'gemini' ? 'تم التبديل إلى محرك Gemini للصوت.' : 'تمت العودة إلى محرك المتصفح.', 'info');
+      }
+
+      function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onloadend = () => { const s = String(r.result || ''); resolve(s.includes(',') ? s.split(',')[1] : s); };
+          r.onerror = reject;
+          r.readAsDataURL(blob);
+        });
+      }
+
+      async function callGeminiAudio(audioBase64, mimeType) {
+        const key = getGeminiKeyForVoice();
+        if (!key) throw new Error('لم يتم إدخال مفتاح Gemini.');
+        let candidates = [];
+        if (state.aiConfig && state.aiConfig.model) candidates.push(state.aiConfig.model);
+        try {
+          const ranked = rankGeminiModels(await discoverGeminiModels(key));
+          ranked.forEach(m => { if (!candidates.includes(m)) candidates.push(m); });
+        } catch (e) { /* الاكتشاف فشل — يُستخدم الموديل المحفوظ وحده */ }
+        if (!candidates.length) throw new Error('لم يُختر موديل Gemini بعد — اضغط «اختبار الاتصال والتحقق» أولاً.');
+        let lastQuotaErr = null;
+        for (const model of candidates) {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+          let res, data;
+          try {
+            res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+              body: JSON.stringify({ contents: [{ parts: [
+                { inlineData: { mimeType, data: audioBase64 } },
+                { text: 'استمع إلى هذا التسجيل واكتب ما سمعته حرفيًا: إن كان رقمًا أو كلمة عدد فاكتبه كما سمعته، وإن قال المتحدث «التالي» أو «السابق» أو «توقف» أو «غياب مبرر» أو «معفى» فاكتب تلك الكلمة. أجب بالكلام المسموع فقط دون أي شرح.' }
+              ] }] })
+            });
+            data = await res.json().catch(() => ({}));
+          } catch (e) { const ne = new Error('تعذّر الاتصال بالشبكة: ' + (e.message || '')); ne.code = 'NETWORK'; throw ne; }
+          if (res.ok) {
+            if (state.aiConfig) { state.aiConfig.model = model; state.aiConfig.verified = true; persist(); }
+            return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          }
+          const msg = data.error?.message || ('HTTP ' + res.status);
+          if (res.status === 429) { lastQuotaErr = msg; continue; }
+          const err = new Error(msg); err.status = res.status; throw err;
+        }
+        const err = new Error(lastQuotaErr || 'نفدت الحصة اليومية المجانية لكل الموديلات.');
+        err.status = 429; throw err;
+      }
+
+      async function startGeminiVoice(isContinuous, isAutoRestart) {
+        if (!isAutoRestart) {
+          voiceErrCount = 0; voiceConsecutiveSevere = 0; voiceLastSevereCode = '';
+          voiceSingleRetryDone = false; hideVoiceErrBanner(); updateVoiceCounts();
+        }
+        voiceStopping = false;
+        continuousVoice = isContinuous;
+        const key = getGeminiKeyForVoice();
+        if (!key) {
+          showToast('محرك Gemini يحتاج مفتاح Gemini — أدخله من إعدادات الذكاء الاصطناعي.', 'warn');
+          stopVoice();
+          return;
+        }
+        const ok = await warmupMic();
+        if (!ok || voiceStopping) { setVoiceBusyUI(false); setVoiceIdleUI(); return; }
+        try {
+          voiceGeminiStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch (e) {
+          setVoiceError('not-allowed', 'رفض إذن الميكروفون — اسمح للمتصفح بالوصول إلى الميكروفون من إعدادات الموقع.');
+          stopVoice();
+          return;
+        }
+        let mimeType = '';
+        try {
+          if (window.MediaRecorder && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mimeType = 'audio/webm;codecs=opus';
+          else if (window.MediaRecorder && MediaRecorder.isTypeSupported('audio/webm')) mimeType = 'audio/webm';
+        } catch (e) {}
+        let rec;
+        try { rec = mimeType ? new MediaRecorder(voiceGeminiStream, { mimeType }) : new MediaRecorder(voiceGeminiStream); }
+        catch (e) { setVoiceError('audio-capture', 'تعذّر بدء التسجيل على هذا الجهاز.'); stopVoice(); return; }
+        voiceMediaRecorder = rec;
+        const chunks = [];
+        rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+        rec.onstop = async () => {
+          voiceMediaRecorder = null;
+          if (voiceStopping) { stopGeminiStream(); return; }
+          const blob = new Blob(chunks, { type: mimeType || 'audio/webm' });
+          let base64 = '';
+          try { base64 = await blobToBase64(blob); } catch (e) { /* فشل القراءة — تُعامل كمحاولة فارغة */ }
+          if (!base64) {
+            showToast('لم يصل تسجيل من الميكروفون — أعد المحاولة.', 'warn');
+            if (continuousVoice && !voiceStopping) { voiceGeminiTimer = setTimeout(() => { if (!voiceStopping && continuousVoice) startGeminiVoice(true, true); }, VOICE_RESTART_MS); }
+            else stopVoice();
+            stopGeminiStream();
+            return;
+          }
+          updateVoiceDiag('جارٍ تحليل التسجيل عبر Gemini...');
+          try {
+            const text = await callGeminiAudio(base64, mimeType || 'audio/webm');
+            if (voiceStopping) { stopGeminiStream(); return; }
+            const transcript = (text || '').trim();
+            if (!transcript) {
+              showToast('لم يصل نص من Gemini — أعد المحاولة.', 'warn');
+            } else {
+              hideVoiceErrBanner();
+              handleVoiceTranscript(transcript, 'gemini');
+            }
+          } catch (e) {
+            const msg = (typeof describeAiError === 'function') ? describeAiError(e) : (e.message || 'فشل محرك Gemini.');
+            setVoiceError('gemini-' + (e.status || 'error'), msg);
+            showToast(msg, 'error');
+          }
+          if (voiceStopping) { stopGeminiStream(); return; }
+          if (continuousVoice) { voiceGeminiTimer = setTimeout(() => { if (!voiceStopping && continuousVoice) startGeminiVoice(true, true); }, VOICE_RESTART_MS); }
+          else stopVoice();
+          stopGeminiStream();
+        };
+        const btnCont = document.getElementById('btnVoiceContinuous');
+        const pill = document.getElementById('voiceStatusPill');
+        if (pill) { pill.textContent = 'يسجّل عبر Gemini...'; pill.className = 'text-[11px] px-2 py-0.5 rounded-full bg-violet-500 text-white font-bold'; }
+        if (isContinuous && btnCont) {
+          btnCont.innerHTML = '<i data-lucide="square" class="w-4 h-4"></i><span>إيقاف المساعد الصوتي</span>';
+          btnCont.classList.add('!bg-rose-600');
+          if (window.lucide) lucide.createIcons();
+        }
+        updateVoiceDiag('يسجّل عبر Gemini — تكلّم الآن (6 ثوانٍ)...');
+        try { rec.start(); } catch (e) { setVoiceError('audio-capture', 'تعذّر بدء التسجيل.'); stopVoice(); return; }
+        setVoiceBusyUI(false);
+        voiceGeminiTimer = setTimeout(() => { try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {} }, VOICE_GEMINI_RECORD_MS);
+      }
+
+      // ---- الاختبار الذاتي 10 ثوانٍ ----
+      function startVoiceSelfTest() {
+        if (voiceSelfTest && voiceSelfTest.active) return;
+        stopVoice();
+        voiceSelfTest = { active: true, heard: null };
+        const resEl = document.getElementById('voiceSelfTestResult');
+        if (resEl) resEl.textContent = 'الاختبار يعمل — قل بصوت واضح: «عشرة ونصف»...';
+        updateVoiceDiag('اختبار ذاتي — استمع 10 ثوانٍ...');
+        voiceSelfTestTimer = setTimeout(() => { if (voiceSelfTest && voiceSelfTest.active) finishSelfTest(false, null); }, VOICE_SELF_TEST_MS);
+        startVoice(true, false);
+      }
+
+      function finishSelfTest(heard, transcript) {
+        if (!voiceSelfTest || !voiceSelfTest.active) return;
+        voiceSelfTest.active = false;
+        clearTimeout(voiceSelfTestTimer); voiceSelfTestTimer = null;
+        const resEl = document.getElementById('voiceSelfTestResult');
+        if (resEl) {
+          resEl.innerHTML = heard
+            ? `الميكروفون: فُتح بنجاح ✓<br>النص المستلم: "${escHtml(transcript)}"`
+            : 'الميكروفون: فُتح بنجاح ✓ — لكن لم يصل نص خلال 10 ثوانٍ (تكلّم بصوت أعلى وأقرب).';
+        }
+        updateVoiceDiag(heard ? 'اختبار ذاتي: نجح — وصل نص.' : 'اختبار ذاتي: الميكروفون يعمل، لم يصل نص.');
+        stopVoice();
+      }
+
+      function finishSelfTestError(code, msgAr) {
+        if (!voiceSelfTest || !voiceSelfTest.active) return;
+        voiceSelfTest.active = false;
+        clearTimeout(voiceSelfTestTimer); voiceSelfTestTimer = null;
+        const resEl = document.getElementById('voiceSelfTestResult');
+        if (resEl) resEl.textContent = 'الميكروفون: خطأ — ' + code + ': ' + msgAr;
+        updateVoiceDiag('اختبار ذاتي: فشل — ' + code);
+      }
+
+      function failSelfTestIfActive(code, msgAr) {
+        if (voiceSelfTest && voiceSelfTest.active) finishSelfTestError(code, msgAr);
+      }
+
+      // ---- نسخ التشخيص ----
+      async function copyVoiceDiag() {
+        const lines = [
+          'تشخيص الصوت — نقاطي برو',
+          document.getElementById('voiceDiagSupport')?.textContent || '',
+          document.getElementById('voiceDiagLang')?.textContent || '',
+          document.getElementById('voiceDiagPerm')?.textContent || '',
+          document.getElementById('voiceDiagWarmup')?.textContent || '',
+          document.getElementById('voiceDiagEngine')?.textContent || '',
+          document.getElementById('voiceDiagLast')?.textContent || '',
+          document.getElementById('voiceDiagErr')?.textContent || '',
+          document.getElementById('voiceDiagErrTime')?.textContent || '',
+          document.getElementById('voiceDiagCounts')?.textContent || '',
+          'سجل الأحداث:',
+          ...voiceEvents.map(e => `${e.time} — ${e.code}: ${e.msg} (${e.lang}، ${e.mode})`),
+          'سجل التسجيلات:',
+          ...voiceLog.map(e => `سُمعت: "${e.raw}" ← سُجّلت: ${e.val}`)
+        ].filter(Boolean).join('\n');
+        try {
+          await navigator.clipboard.writeText(lines);
+          showToast('تم نسخ التشخيص — أرسله كما هو.', 'success');
+        } catch (e) {
+          const ta = document.createElement('textarea');
+          ta.value = lines; document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy'); showToast('تم نسخ التشخيص — أرسله كما هو.', 'success'); }
+          catch (e2) { showToast('تعذّر النسخ التلقائي — انسخ النص من التشخيص يدويًا.', 'warn'); }
+          ta.remove();
+        }
+      }
+
+      // ---- أمثلة التلميح حسب المقياس النشط ----
+      function updateVoiceHints() {
+        const maxS = state.workbook.scale;
+        const hint = document.getElementById('voiceHintText');
+        const single = document.getElementById('btnVoiceSingle');
+        if (maxS === 10) {
+          if (hint) hint.textContent = 'أوامر صوتية مدعومة: «التالي»، «السابق»، «تراجع»، «غياب مبرر»، «معفى»، «توقف»، أو نطق النقطة مباشرة مثل «ثمانية ونص» أو «تسعة فاصل خمسة وسبعين».';
+          if (single) single.setAttribute('data-help', 'تشغيل الميكروفون لنطق النقطة بالصوت (مثال: ثمانية ونص، تسعة فاصل خمسة وسبعين، غياب مبرر).');
+        } else {
+          if (hint) hint.textContent = 'أوامر صوتية مدعومة: «التالي»، «السابق»، «تراجع»، «غياب مبرر»، «معفى»، «توقف»، أو نطق النقطة مباشرة مثل «ثمانية ونص» أو «خمسطاش فاصل خمسة وعشرين».';
+          if (single) single.setAttribute('data-help', 'تشغيل الميكروفون لنطق النقطة بالصوت (مثال: ثمانية ونص، عشرة فاصل خمسة وعشرين، غياب مبرر).');
+        }
+      }
+
+      // ---- التشخيص: «آخر حالة» فقط هنا — «آخر خطأ» لا يُمسّ أبدًا ----
       function updateVoiceDiag(lastMsg) {
         const box = document.getElementById('voiceDiagBox');
         if (!box) return;
@@ -2351,7 +2993,8 @@
         }
         if (langEl) {
           const sel = document.getElementById('voiceLangSelect');
-          langEl.textContent = 'اللغة الحالية: ' + (sel ? sel.value : '—');
+          const activeLang = recognition ? recognition.lang : ((sel && sel.value) || getVoiceLang());
+          langEl.textContent = 'اللغة الحالية: ' + activeLang + ((continuousVoice || recognition) ? ' — جارٍ الاستماع' : '');
         }
         if (permEl) {
           if (navigator.permissions && navigator.permissions.query) {
@@ -2363,6 +3006,13 @@
           }
         }
         if (lastEl && lastMsg) lastEl.textContent = 'آخر حالة: ' + lastMsg;
+        const warmEl = document.getElementById('voiceDiagWarmup');
+        if (warmEl) warmEl.textContent = 'تحمية الميكروفون: ' + voiceWarmupState;
+        const engEl = document.getElementById('voiceDiagEngine');
+        if (engEl) engEl.textContent = 'المحرك: ' + (voiceEngine === 'gemini' ? 'Gemini' : 'متصفح Chrome (SpeechRecognition)');
+        updateVoiceCounts();
+        renderVoiceEvents();
+        renderVoiceLog();
       }
 
       // ==========================================================
@@ -3627,6 +4277,14 @@
         });
         document.getElementById('btnVoiceSingle').addEventListener('click', () => startVoice(false));
         document.getElementById('btnVoiceContinuous').addEventListener('click', () => startVoice(true));
+        document.getElementById('voiceLangSelect').addEventListener('change', (e) => { state.entry.voiceLang = e.target.value; persist(); updateVoiceDiag('تم اختيار اللغة ' + e.target.value + ' — ستُستخدم في الجلسات التالية.'); });
+        document.getElementById('btnVoiceSelfTest').addEventListener('click', startVoiceSelfTest);
+        document.getElementById('btnCopyVoiceDiag').addEventListener('click', copyVoiceDiag);
+        document.getElementById('btnVoiceUndo').addEventListener('click', undoLastVoiceGrade);
+        document.getElementById('btnVoiceGeminiEngine').addEventListener('click', () => { switchVoiceEngine('gemini'); startVoice(true, false); });
+        document.getElementById('btnVoiceBrowserEngine').addEventListener('click', () => switchVoiceEngine('browser'));
+        document.getElementById('btnVoiceRetryNet').addEventListener('click', () => { clearTimeout(voiceRestartTimer); voiceRestartTimer = null; showVoiceRetryNet(false); startVoice(true, true); });
+        document.getElementById('btnVoiceErrDismiss').addEventListener('click', hideVoiceErrBanner);
         document.getElementById('dirRowBtn').addEventListener('click', () => { state.entry.direction = 'row'; persist(); renderEntryView(); });
         document.getElementById('dirColBtn').addEventListener('click', () => { state.entry.direction = 'col'; persist(); renderEntryView(); });
         document.getElementById('chkAutoAdvance').addEventListener('change', (e) => { state.entry.autoAdvance = e.target.checked; persist(); });

@@ -2239,6 +2239,11 @@
       // 3) صيغة الوقت «عدد:دقائق» تُفسَّر كوقت («10:30» = 10.5).
       // 4) «آخر حالة» و«آخر خطأ» حقول مستقلة نهائيًا: stopVoice()
       //    يغيّر «آخر حالة» فقط ولا يمس «آخر خطأ» أبدًا.
+      // 5) v1.3.4 — قاعدة البدء المتزامن (بعد ثبوت أن الصوت لا يعمل في كل
+      // منصات الأستاذ، لا نقاطي برو وحدها): بين نقرة المستخدم وrecognition.start()
+      // لا وسيط async أبدًا — لا تحمية (.then) ولا مؤقت (300ms) ولا abort()
+      // لجلسة سابقة؛ الإذن يطلبه start() نفسه. براءة التحمية كسبب بقيت
+      // كما في v1.3.3 — المُزال هو البوابة لا الفكرة.
       // ==========================================================
       const VOICE_LANG_CHAIN = ['ar-SA', 'ar-EG', 'ar-DZ'];
       const VOICE_TRANSIENT_ERRORS = ['no-speech', 'aborted'];
@@ -2276,8 +2281,9 @@
       let voiceSingleRetryDone = false; // محاولة تلقائية واحدة في الوضع المفرد
       let voiceStopping = false;        // حارس: إيقاف صريح — يمنع أي إعادة تشغيل لاحقة
       let voiceBusy = false;            // حارس: بدء جارٍ — يمنع البدء المزدوج
-      let voiceWarmupState = 'لم تُطلب بعد'; // 'تمت التحمية ✓' | 'رُفض الإذن ✗'
-      let voiceWarmupDone = false;
+      // v1.3.4: لا تحمية مسبقة — التحمية كانت بوابة async (.then) بين النقرة
+      // وstart() فأُزيلت من مسار البدء؛ الإذن يطلبه recognition.start() نفسه.
+      let voiceWarmupState = 'أُلغيت — الإذن يُطلب عند أول بدء';
       let voiceEngine = 'browser';      // 'browser' | 'gemini'
       let voiceGeminiFailCount = 0;     // فشلان متتاليان خدمة/شبكة ← عرض خيار Gemini
       let voiceGeminiOfferShown = false;
@@ -2293,7 +2299,6 @@
       let voiceInternalAbortCount = 0; // إلغاءات داخلية صامتة (لا تُحسب في voiceErrCount)
       let voiceConsecutiveAborted = 0; // أخطاء aborted متتالية من Chrome دون نتيجة (للتجاوز اللغوي)
       let voiceSpeakTimer = null;       // مؤقت انتظار انتهاء النطق قبل البدء
-      let voiceTtsGuardTries = 0;       // محاولات حارس النطق قبل البدء (حد أقصى 3)
 
       function voiceNowTime() {
         const d = new Date();
@@ -2395,31 +2400,9 @@
         if (b) b.classList.toggle('hidden', !show);
       }
 
-      // ---- تحمية الميكروفون (مرة واحدة، بنقرة المستخدم) ----
-      async function warmupMic() {
-        if (voiceWarmupDone) return true;
-        if (voiceWarmupState === 'رُفض الإذن ✗') return false;
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          voiceWarmupState = 'غير متاح على هذا المتصفح';
-          updateVoiceDiag();
-          return false;
-        }
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          stream.getTracks().forEach(tr => tr.stop());
-          voiceWarmupDone = true;
-          voiceWarmupState = 'تمت التحمية ✓';
-          updateVoiceDiag();
-          return true;
-        } catch (e) {
-          voiceWarmupState = 'رُفض الإذن ✗';
-          updateVoiceDiag();
-          const msg = 'رفض إذن الميكروفون — اسمح للمتصفح بالوصول إلى الميكروفون من إعدادات الموقع ثم أعد المحاولة.';
-          setVoiceError('not-allowed', msg);
-          showToast(msg, 'error');
-          return false;
-        }
-      }
+      // v1.3.4: حُذفت تحمية الميكروفون من مسار البدء — كانت بوابة async
+      // (.then) بين نقرة المستخدم وrecognition.start()، والإذن يطلبه
+      // start() نفسه عند الحاجة (كما في باقي منصات الأستاذ بلا تحمية).
 
       // ---- تحليل الأرقام المنطوقة (قاعدة موحّدة موثّقة) ----
       function parseSpokenArabicGrade(transcript) {
@@ -2554,7 +2537,7 @@
         return 'none';
       }
 
-      // ---- البدء (متزامن من النقرة؛ التحمية مرة واحدة قبل أول start) ----
+      // ---- البدء متزامن من النقرة — بلا تحمية وبلا مؤقت وبلا إلغاء قبل start() (v1.3.4) ----
       function startVoice(isContinuous, isAutoRestart) {
         // نقرة الإيقاف: الضغط على زر المتواصل أثناء عمله يوقفه
         if (!isAutoRestart && continuousVoice && isContinuous) { stopVoice('إيقاف يدوي'); return; }
@@ -2566,13 +2549,9 @@
         const pill = document.getElementById('voiceStatusPill');
         if (pill) pill.textContent = 'جارٍ التشغيل...';
         updateVoiceDiag('جارٍ التشغيل...');
-        if (!voiceWarmupDone) {
-          warmupMic().then(ok => {
-            if (!ok || voiceStopping) { setVoiceBusyUI(false); setVoiceIdleUI(); return; }
-            startVoiceInternal(isContinuous, isAutoRestart);
-          });
-          return;
-        }
+        // v1.3.4: بدء متزامن من النقرة — بلا بوابة تحمية async قبل start()
+        // (كانت .then() تُخرج start() من سياق نقرة المستخدم؛ الإذن يطلبه
+        // recognition.start() نفسه عند الحاجة، كما في باقي منصات الأستاذ).
         startVoiceInternal(isContinuous, isAutoRestart);
       }
 
@@ -2588,7 +2567,9 @@
           recognition._voiceInternalAbort = true;
           // فصل المعالجات أولًا حتى لا يولّد abort() خطأ «aborted» يلوّث العدّاد
           try { recognition.onresult = null; recognition.onerror = null; recognition.onend = null; recognition.onstart = null; } catch (e) {}
-          try { recognition.abort(); } catch (e) {}
+          // v1.3.4: لا abort() لمعرّف منتهٍ أصلًا — إلغاء جلسة منتهية
+          // استدعاء بلا معنى، ونريده صفر استدعاءات abort() في مسار البدء.
+          if (wasLive) { try { recognition.abort(); } catch (e) {} }
           if (wasLive) {
             voiceInternalAbortCount++;
             voiceLogEvent('abort-int', 'إلغاء داخلي — المصدر: ' + (source || 'غير محدد'));
@@ -2599,19 +2580,13 @@
       }
 
       function startVoiceInternal(isContinuous, isAutoRestart) {
-        // v1.3.2 — حارس صارم: لا start() أبدًا فوق نطق جارٍ. إن كان النطق
-        // يعمل، ألغِه وانتظر 300ms ثم أعد المحاولة (3 محاولات كحد أقصى).
+        // v1.3.4 — حارس النطق متزامن: إن كان نطق جارٍ ألغِه وابدأ فورًا
+        // دون انتظار مؤقت (انتظار 300ms كان يُخرج start() من سياق النقرة؛
+        // وspeechSynthesis.cancel() متزامن فيوقف النطق فورًا).
         if (window.speechSynthesis && window.speechSynthesis.speaking) {
-          if (voiceTtsGuardTries < 3) {
-            voiceTtsGuardTries++;
-            try { window.speechSynthesis.cancel(); } catch (e) {}
-            updateVoiceDiag('إلغاء نطق جارٍ قبل الاستماع...');
-            voiceSpeakTimer = setTimeout(() => { if (!voiceStopping) startVoiceInternal(isContinuous, isAutoRestart); }, 300);
-            return;
-          }
           try { window.speechSynthesis.cancel(); } catch (e) {}
+          updateVoiceDiag('أُلغي نطق جارٍ — بدء الاستماع فورًا...');
         }
-        voiceTtsGuardTries = 0;
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SR) {
           setVoiceBusyUI(false);
@@ -2625,8 +2600,15 @@
           return;
         }
         if (voiceEngine === 'gemini') { startGeminiVoice(isContinuous, isAutoRestart); return; }
-        // حارس البدء: إيقاف أي معرّف سابق أولًا (لمنع InvalidStateError الصامت)
-        teardownRecognition('حارس البدء');
+        // v1.3.4: لا abort() قبل البدء أبدًا — إلغاء جلسة ثم بدء جديدة
+        // فورًا قد يجعل خدمة Chrome تُلغي الجديدة (تسليم جلسة صوتية).
+        // نكتفي بفصل معالجات القديم دون إلغائه (أحداثه المتأخرة تُتجاهل
+        // برقم الجلسة v1.3.3)؛ والبدء اليدوي سبق أن أوقف أي جلسة حيّة
+        // عبر stopVoice('بدء جديد')، وإعادة التشغيل تتبع جلسة منتهية.
+        if (recognition) {
+          try { recognition.onresult = null; recognition.onerror = null; recognition.onend = null; recognition.onstart = null; } catch (e) {}
+          recognition = null;
+        }
         if (!isAutoRestart) {
           voiceErrCount = 0; voiceConsecutiveSevere = 0; voiceLastSevereCode = '';
           voiceSingleRetryDone = false; voiceLangTried = []; voiceGeminiFailCount = 0;
@@ -3009,6 +2991,7 @@
         } catch (e) { /* الاكتشاف فشل — يُستخدم الموديل المحفوظ وحده */ }
         if (!candidates.length) throw new Error('لم يُختر موديل Gemini بعد — اضغط «اختبار الاتصال والتحقق» أولاً.');
         let lastQuotaErr = null;
+        let lastOverloadedErr = null; // v1.3.4: آخر خطأ 503 (موديل مزدحم)
         let rediscovered = false;
         let sawNotFound = false;
         for (let i = 0; i < candidates.length; i++) {
@@ -3031,7 +3014,8 @@
             return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
           }
           const msg = data.error?.message || ('HTTP ' + res.status);
-          if (res.status === 429) { lastQuotaErr = msg; continue; }
+          // v1.3.4: 503 (موديل مزدحم مؤقتًا) يُعامَل مثل 429 — جرّب التالي فورًا
+          if (res.status === 429 || res.status === 503) { if (res.status === 429) lastQuotaErr = msg; else lastOverloadedErr = msg; continue; }
           if (res.status === 404) {
             sawNotFound = true;
             if (!rediscovered) {
@@ -3044,6 +3028,12 @@
             continue; // جرّب المرشح التالي بدل رمي 404 فورًا
           }
           const err = new Error(msg); err.status = res.status; throw err;
+        }
+        // v1.3.4: كل الموديلات مزدحمة (503) بلا 404 وبلا نفاد حصة — بلّغ بالازدحام
+        if (lastOverloadedErr && !lastQuotaErr && !sawNotFound) {
+          const err = new Error(lastOverloadedErr);
+          err.status = 503;
+          throw err;
         }
         if (sawNotFound && !lastQuotaErr) {
           const err = new Error('تعذّر العثور على موديل Gemini صالح — أعد «اختبار الاتصال والتحقق» من إعدادات الذكاء الاصطناعي، وتأكد أن المزوّد الحالي هو Gemini لا Nemotron.');
@@ -3066,8 +3056,7 @@
           stopVoice('لا يوجد مفتاح Gemini');
           return;
         }
-        const ok = await warmupMic();
-        if (!ok || voiceStopping) { setVoiceBusyUI(false); setVoiceIdleUI(); return; }
+        // v1.3.4: بلا بوابة تحمية — getUserMedia التالي يطلب الإذن مباشرة عند الحاجة.
         try {
           voiceGeminiStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         } catch (e) {
@@ -3797,6 +3786,9 @@
           const when = secs !== null ? ('أعد المحاولة بعد ' + formatRetryDuration(secs)) : 'تُصفَّر الحصة عند منتصف الليل بتوقيت المحيط الهادئ';
           return 'المفتاح سليم، لكن الحصة اليومية المجانية لهذا الموديل نفدت (20 طلبًا/يوم تشترك فيها كل تطبيقاتك على نفس المشروع). أُعيدت المحاولة تلقائيًا على موديلات أخرى؛ وإن نفدت كلها ف' + when + '.';
         }
+        if (status === 503 || /overloaded|high demand|UNAVAILABLE/i.test(raw)) {
+          return 'موديل Gemini مزدحم مؤقتًا (ازدحام من Google) — أُعيدت المحاولة تلقائيًا على موديلات أخرى؛ وإن استمر الازدحام فأعد المحاولة بعد دقائق أو بدّل المزوّد إلى Nemotron من إعدادات الذكاء الاصطناعي.';
+        }
         if (status === 400 || /API_KEY_INVALID|API key not valid/i.test(raw)) {
           return 'المفتاح غير صحيح — أنشئ مفتاحًا جديدًا من AI Studio وأدخله هنا.';
         }
@@ -3812,13 +3804,14 @@
         return 'فشل الاتصال: ' + raw;
       }
 
-      // ---- Gemini مع سلسلة تجاوز تلقائية عند 429 (الحصة لكل موديل على حدة) ----
+      // ---- Gemini مع سلسلة تجاوز تلقائية عند 429 و503 (الحصة لكل موديل على حدة) ----
       async function callGeminiWithFallback(promptText, apiKey, preferredModel, rankedModels) {
         let candidates = [];
         if (preferredModel) candidates.push(preferredModel);
         (rankedModels || []).forEach(m => { if (!candidates.includes(m)) candidates.push(m); });
         if (!candidates.length) throw new Error('لم يُختر موديل بعد — اضغط «اختبار الاتصال والتحقق» لاكتشاف أحدث موديل أولاً.');
         let lastQuotaErr = null;
+        let lastOverloadedErr = null; // v1.3.4: آخر خطأ 503 (موديل مزدحم)
         let rediscovered = false;
         for (let i = 0; i < candidates.length; i++) {
           const model = candidates[i];
@@ -3842,7 +3835,11 @@
             return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
           }
           const msg = data.error?.message || ('HTTP ' + res.status);
-          if (res.status === 429) { lastQuotaErr = msg; continue; } // الحصة نفدت لهذا الموديل — جرّب التالي فورًا
+          // v1.3.4: 503 (موديل مزدحم مؤقتًا) يُعامَل مثل 429 — جرّب التالي فورًا
+          if (res.status === 429 || res.status === 503) {
+            if (res.status === 429) lastQuotaErr = msg; else lastOverloadedErr = msg;
+            continue;
+          }
           if (res.status === 404 && !rediscovered) {
             rediscovered = true;
             try {
@@ -3854,6 +3851,12 @@
           }
           const err = new Error(msg);
           err.status = res.status;
+          throw err;
+        }
+        // v1.3.4: كل الموديلات مزدحمة (503) ولا حصة نفدت — بلّغ بالازدحام لا بالحصة
+        if (lastOverloadedErr && !lastQuotaErr) {
+          const err = new Error(lastOverloadedErr);
+          err.status = 503;
           throw err;
         }
         const err = new Error(lastQuotaErr || 'نفدت الحصة اليومية المجانية لكل الموديلات.');

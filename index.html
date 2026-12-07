@@ -2219,7 +2219,11 @@
         if (!chk || !chk.checked) return;
         if (recognition) teardownRecognition('نطق الاسم');
         if (continuousVoice) {
+          // v1.3.5: إعادة التشغيل تأتي من بعد النطق فقط — مؤقت إعادة التشغيل
+          // (متصفح/Gemini) يرى العلم فيتخطى، فلا جلستين متوازيتين بعد كل درجة.
+          voiceRestartPending = true;
           speakThenListen(name, () => {
+            voiceRestartPending = false;
             if (continuousVoice && !voiceStopping && !voiceStormTripped) startVoice(true, true);
           });
         } else {
@@ -2252,7 +2256,13 @@
       const VOICE_RESTART_MS = 650;
       const VOICE_LANG_SWITCH_MS = 400;
       const VOICE_SELF_TEST_MS = 10000;
-      const VOICE_GEMINI_RECORD_MS = 6000;
+      const VOICE_GEMINI_RECORD_MS = 4000; // v1.3.5: سقف تسجيل Gemini 4ث بدل 6ث — الرقم يُنطق في ~ثانية
+      const VOICE_GEMINI_RESTART_MS = 300; // v1.3.5: إعادة تسجيل Gemini بعد 300ms بدل 650ms (لا جلسة متصفح تُسلَّم هنا)
+      const VOICE_SILENCE_RMS = 0.02; // v1.3.5: عتبة كشف الكلام في AnalyserNode
+      const VOICE_SILENCE_MS = 800; // v1.3.5: صمت متصل بعد بدء الكلام يوقف التسجيل مبكرًا
+      const VOICE_MIN_REC_MS = 600; // v1.3.5: أقل مدة تسجيل قبل أن يعمل إيقاف الصمت
+      const VOICE_SILENCE_POLL_MS = 100; // v1.3.5: فحص مستوى الصوت كل 100ms
+      const VOICE_AUDIO_MODEL_CACHE_MS = 600000; // v1.3.5: اكتشاف موديلات الصوت يُحفظ 10 دقائق
       // v1.3.2 — كابح العاصفة + تراجع تدريجي (بعد تشخيص aborted المتكرر):
       // 5 دورات فارغة خلال 10 ثوانٍ، أو 3 أخطاء aborted خلال 5 ثوانٍ، توقف الحلقة
       const VOICE_RESTART_DELAYS = [650, 1200, 2500];
@@ -2299,6 +2309,22 @@
       let voiceInternalAbortCount = 0; // إلغاءات داخلية صامتة (لا تُحسب في voiceErrCount)
       let voiceConsecutiveAborted = 0; // أخطاء aborted متتالية من Chrome دون نتيجة (للتجاوز اللغوي)
       let voiceSpeakTimer = null;       // مؤقت انتظار انتهاء النطق قبل البدء
+      // v1.3.5: إعادة تشغيل واحدة بعد كل درجة — يُضبط عند بدء نطق الاسم
+      // في الوضع المتواصل، فلا يعيد مؤقت إعادة التشغيل (متصفح/Gemini) تشغيلًا
+      // ثانيًا بالتوازي. بدونه كان كل تسجيل ناجح يعيد التشغيل مرتين: مرة من
+      // بعد النطق ومرة من مؤقت 650ms — في Gemini يفتح تسجيلين متوازيين.
+      let voiceRestartPending = false;
+      let voiceGeminiSeq = 0;          // معرّف متزايد لكل تسجيل Gemini — لتجاهل onstop مسجّل مستبدَل
+      let voiceSilenceTimer = null;   // v1.3.5: مؤقت فحص الصمت (AnalyserNode)
+      let voiceAudioCtx = null;       // v1.3.5: سياق تحليل الصوت لكشف الصمت
+      let voiceAnalyser = null;
+      let voiceSilenceSource = null;
+      let voiceSilenceStream = null;  // التيار الموصول بالمحلّل حاليًا
+      let voiceSilenceStarted = false; // بدأ الكلام في التسجيل الحالي
+      let voiceSilenceSince = 0;      // بداية الصمت المتصل الحالي (ms)
+      let voiceSilenceNaLogged = false; // سُجّل أن كشف الصمت غير متاح في هذه الجلسة
+      let voiceAudioModelsCache = { key: '', at: 0, models: [] }; // v1.3.5: اكتشاف موديلات الصوت (10 دقائق)
+      let voiceGeminiRecStart = 0;    // v1.3.5: بداية التسجيل الحالي (للقياس الظاهر)
 
       function voiceNowTime() {
         const d = new Date();
@@ -2319,8 +2345,8 @@
       }
 
       function clearVoiceTimers() {
-        [voiceRestartTimer, voiceLangTimer, voiceSelfTestTimer, voiceGeminiTimer, voiceSpeakTimer].forEach(t => { if (t) clearTimeout(t); });
-        voiceRestartTimer = voiceLangTimer = voiceSelfTestTimer = voiceGeminiTimer = voiceSpeakTimer = null;
+        [voiceRestartTimer, voiceLangTimer, voiceSelfTestTimer, voiceGeminiTimer, voiceSpeakTimer, voiceSilenceTimer].forEach(t => { if (t) clearTimeout(t); });
+        voiceRestartTimer = voiceLangTimer = voiceSelfTestTimer = voiceGeminiTimer = voiceSpeakTimer = voiceSilenceTimer = null;
       }
 
       function setVoiceBusyUI(on) {
@@ -2345,10 +2371,20 @@
       }
 
       // ---- سجل الأحداث و«آخر خطأ» (مستقلان عن «آخر حالة» نهائيًا) ----
+      // v1.3.5: لغة الجلسة الفعلية مصدرها واحد — recognition الحي، وإلا
+      // قيمة المنتقي (لغة الجلسة)، وإلا المحفوظ. كان الاحتياطي getVoiceLang()
+      // (المحفوظ) وحده، فانفصل عن المنتقي بعد تبديل تلقائي (v1.3.3 كان يبدّل
+      // المنتقي دون المحفوظ) فظهرت أحداث storm موسومة fr-FR بينما الجلسة ar-DZ.
+      function getVoiceSessionLang() {
+        if (recognition) return recognition.lang;
+        const sel = document.getElementById('voiceLangSelect');
+        return (sel && sel.value) || getVoiceLang();
+      }
+
       function voiceLogEvent(code, msg, lang, modeOverride) {
         voiceEvents.unshift({
           time: voiceNowTime(), code, msg,
-          lang: lang || (recognition ? recognition.lang : getVoiceLang()),
+          lang: lang || getVoiceSessionLang(),
           // v1.3.3: وضع صريح اختياري — لأن stopVoice() يمسح continuousVoice قبل تسجيل بعض الأحداث (مثل الكابح)
           mode: modeOverride || ((voiceSelfTest && voiceSelfTest.active) ? 'اختبار ذاتي' : (continuousVoice ? 'متواصل' : 'مفرد'))
         });
@@ -2474,12 +2510,13 @@
       }
 
       // ---- سجل آخر 10 تسجيلات + التراجع ----
-      function recordVoiceGrade(raw, val) {
+      // v1.3.5: timing اختياري {recMs, apiMs} من محرك Gemini — يظهر في السجل
+      function recordVoiceGrade(raw, val, timing) {
         const rows = getActiveSheetRows();
         const idx = state.entry.studentIdx;
         const field = state.entry.activeField;
         const prev = rows[idx] ? rows[idx][field] : '';
-        voiceLog.unshift({ raw, val, studentIdx: idx, field, prev });
+        voiceLog.unshift({ raw, val, studentIdx: idx, field, prev, timing: timing || null });
         if (voiceLog.length > 10) voiceLog.length = 10;
         renderVoiceLog();
       }
@@ -2489,7 +2526,7 @@
         const btn = document.getElementById('btnVoiceUndo');
         if (box) {
           box.innerHTML = voiceLog.length
-            ? voiceLog.map(e => `<div>• سُمعت: "${escHtml(e.raw)}" ← سُجّلت: <b class="ltr-num">${escHtml(e.val)}</b></div>`).join('')
+            ? voiceLog.map(e => `<div>• سُمعت: "${escHtml(e.raw)}" ← سُجّلت: <b class="ltr-num">${escHtml(e.val)}</b>${e.timing ? ` <span class="ltr-num" style="opacity:.75">(تسجيل ${(e.timing.recMs / 1000).toFixed(1)}ث + نسخ ${(e.timing.apiMs / 1000).toFixed(1)}ث)</span>` : ''}</div>`).join('')
             : '<div>لا تسجيلات صوتية بعد في هذه الجلسة.</div>';
         }
         if (btn) btn.classList.toggle('hidden', !voiceLog.length);
@@ -2511,10 +2548,11 @@
       }
 
       // ---- معالجة نص مسموع واحد (مشتركة بين محرك المتصفح ومحرك Gemini) ----
-      function handleVoiceTranscript(transcript, source) {
+      function handleVoiceTranscript(transcript, source, timing) {
         if (voiceSelfTest && voiceSelfTest.active) { finishSelfTest(true, transcript); return 'selftest'; }
         const parsed = parseSpokenArabicGrade(transcript);
-        updateVoiceDiag('آخر ما سُمع' + (source === 'gemini' ? ' (Gemini)' : '') + ': "' + transcript + '"');
+        const timingTxt = (timing && timing.recMs !== undefined) ? ` (تسجيل ${(timing.recMs / 1000).toFixed(1)}ث + نسخ ${(timing.apiMs / 1000).toFixed(1)}ث)` : '';
+        updateVoiceDiag('آخر ما سُمع' + (source === 'gemini' ? ' (Gemini)' : '') + ': "' + transcript + '"' + timingTxt);
         if (!parsed) {
           showToast(`لم يتم التعرف على نقطة من: "${transcript}"`, 'warn');
           return 'unparsed';
@@ -2529,7 +2567,7 @@
             voiceLogEvent('over-scale', `القيمة ${parsed.val} فوق سلم /${state.workbook.scale}`);
             return 'overscale';
           }
-          recordVoiceGrade(transcript, parsed.val);
+          recordVoiceGrade(transcript, parsed.val, timing);
           showToast(`تم تسجيل: ${parsed.val} (سُمعت: "${transcript}")`, 'success');
           commitGrade(parsed.val, true);
           return 'grade';
@@ -2618,6 +2656,16 @@
         }
         voiceStopping = false;
         continuousVoice = isContinuous;
+        // v1.3.5 — حارس المحرك (دفاع أخير): لا يُنشأ تعرف متصفح إطلاقًا
+        // بينما المحرك المختار Gemini. كل مسارات البدء/إعادة التشغيل تمر
+        // بفحص المحرك أعلاه (سطر ~2602)، وهذا الحارس يجعل القاعدة مضمونة
+        // زمن التشغيل لا بالتتبع وحده — وإن ظهر 'engine-guard' في السجل
+        // فهناك مسار ما يتجاوز الفحص فيجب إصلاحه.
+        if (voiceEngine !== 'browser') {
+          voiceLogEvent('engine-guard', 'محاولة بدء تعرف المتصفح بينما المحرك Gemini — أُعيد التوجيه إلى Gemini');
+          startGeminiVoice(isContinuous, isAutoRestart);
+          return;
+        }
         recognition = new SR();
         // v1.3.3: هوية لكل جلسة على حدة — معرّف جديد برقم متزايد، وخصائص
         // عليه لا علامة عامة. أي حدث من معرّف مستبدَل يُتجاهل تمامًا حتى
@@ -2692,7 +2740,13 @@
           voiceConsecutiveAborted = 0;
           voiceAbortedTimes = []; // محاولة جديدة بلغة جديدة — نافذة الكابح تبدأ من جديد
           const sel = document.getElementById('voiceLangSelect');
-          if (sel) sel.value = nextLang; // تبديل تلقائي للجلسة فقط — لا يُحفظ كاختيار صريح للمستخدم
+          if (sel) sel.value = nextLang;
+          // v1.3.5: التبديل التلقائي يحدّث المحفوظ أيضًا (لا المنتقي وحده) —
+          // كان الانفصال بينهما (منتقي ar-DZ ومحفوظ fr-FR) هو ما جعل أحداث
+          // storm تُوسم بلغة غير لغة الجلسة، ويعيد تحميل الصفحة التبديل
+          // التلقائي إلى اللغة القديمة. اختيار المستخدم اليدوي يبقى حرًا
+          // ويمكنه إعادة الاختيار في أي وقت من المنتقي.
+          if (state.entry) { state.entry.voiceLang = nextLang; persist(); }
           const wasContinuous = continuousVoice;
           teardownRecognition('تبديل اللغة');
           showToast(`تم التبديل تلقائيًا إلى ${nextLang} — ${reasonText}.`, 'warn');
@@ -2853,6 +2907,9 @@
         voiceStormTripped = true;
         clearTimeout(voiceRestartTimer); voiceRestartTimer = null;
         const modeAtTrip = continuousVoice ? 'متواصل' : 'مفرد';
+        // v1.3.5: التقط لغة الجلسة قبل stopVoice — فهو يفكّك recognition
+        // فيصير وسم الحدث احتياطيًا (كان يلتقط المحفوظ فيظهر fr-FR).
+        const langAtTrip = getVoiceSessionLang();
         const msg = reason === 'aborted'
           ? 'توقفت إعادة التشغيل بعد إلغاءات متكررة (aborted) — جرّب إيقاف نطق الأسماء أو التبديل إلى محرك Gemini.'
           : 'تعذّر الاستماع — دورات فارغة متكررة بلا نتيجة. جرّب إيقاف نطق الأسماء أو التبديل إلى محرك Gemini.';
@@ -2861,7 +2918,7 @@
         showVoiceStorm(true);
         updateVoiceDiag('توقف المساعد مؤقتًا — دورات فارغة متكررة.');
         // v1.3.3: stopVoice() يمسح continuousVoice قبل التسجيل — مرّر الوضع لحظة الفعل
-        voiceLogEvent('storm', msg, null, modeAtTrip);
+        voiceLogEvent('storm', msg, langAtTrip, modeAtTrip);
       }
 
       function showVoiceStorm(show) {
@@ -2881,11 +2938,18 @@
       }
 
       function scheduleRestart() {
+        // v1.3.5: إن كانت إعادة تشغيل قادمة من بعد نطق الاسم فلا مؤقت آخر —
+        // وإلا تضاعفت الجلسات بعد كل درجة (متصفح: جلسة تُفكَّك قبل أن تسمع؛
+        // Gemini: تسجيلان متوازيان يدرجان درجتين).
+        if (voiceRestartPending) return;
         clearTimeout(voiceRestartTimer);
         // v1.3.2: تراجع تدريجي 650 ← 1200 ← 2500ms بعد دورات فارغة متتالية
         const delay = VOICE_RESTART_DELAYS[Math.min(voiceRestartDelayIdx, VOICE_RESTART_DELAYS.length - 1)];
         voiceRestartTimer = setTimeout(() => {
-          if (voiceStopping || !continuousVoice || voiceStormTripped) return;
+          // v1.3.5: إعادة تشغيل المتصفح لا تعمل إلا ومحرك المتصفح مختار —
+          // مؤقت قديم بقي بعد تبديل المحرك إلى Gemini لا يعيد تشغيل المتصفح.
+          // ولا تعمل إن صارت إعادة تشغيل معلّقة من بعد نطق الاسم.
+          if (voiceStopping || !continuousVoice || voiceStormTripped || voiceEngine !== 'browser' || voiceRestartPending) return;
           if (noteEmptyCycle()) return; // الكابح أوقف الحلقة
           voiceRestartDelayIdx = Math.min(voiceRestartDelayIdx + 1, VOICE_RESTART_DELAYS.length - 1);
           voiceRestartCount++;
@@ -2909,11 +2973,15 @@
       // التفكيك قبل مسح continuousVoice حتى يسجَّل وضع الجلسة الصحيح في السجل.
       function stopVoice(reason) {
         voiceStopping = true;
+        voiceRestartPending = false; // v1.3.5: إيقاف صريح — لا إعادة تشغيل معلّقة بعده
+        voiceSilenceNaLogged = false; // v1.3.5: جلسة جديدة قد تسجّل غياب كشف الصمت من جديد
         setVoiceBusyUI(false);
         clearVoiceTimers();
         teardownRecognition(reason || 'إيقاف');
         continuousVoice = false;
         stopGeminiRecorder();
+        stopGeminiStream();
+        stopVoiceSilence();
         if (voiceSelfTest && voiceSelfTest.active) voiceSelfTest.active = false;
         setVoiceIdleUI();
         hideVoiceStorm(); // إيقاف صريح يخفي لافتة الكابح
@@ -2921,14 +2989,69 @@
         updateVoiceDiag('متوقف');
       }
 
+      // v1.3.5: إيقاف المسجّل فقط — التيار يُدار وحده (يُعاد استعماله بين
+      // التسجيلات في الوضع المتواصل بدل طلبه من جديد كل مرة).
       function stopGeminiRecorder() {
         if (voiceMediaRecorder && voiceMediaRecorder.state !== 'inactive') { try { voiceMediaRecorder.stop(); } catch (e) {} }
         voiceMediaRecorder = null;
-        stopGeminiStream();
       }
 
       function stopGeminiStream() {
         if (voiceGeminiStream) { try { voiceGeminiStream.getTracks().forEach(t => t.stop()); } catch (e) {} voiceGeminiStream = null; }
+      }
+
+      // ---- v1.3.5: كشف الصمت لإيقاف تسجيل Gemini مبكرًا ----
+      // AnalyserNode على تيار الميكروفون: بعد بدء الكلام، صمت متصل 0.8ث
+      // يوقف التسجيل فورًا (الرقم يُنطق في ~ثانية) بدل انتظار السقف 4ث.
+      // إن تعذّر (لا AudioContext في WebView مثلًا) يعيد false ويبقى السقف
+      // وحده — ويُسجَّل ذلك مرة واحدة في سجل الأحداث.
+      function stopVoiceSilence() {
+        if (voiceSilenceTimer) { clearTimeout(voiceSilenceTimer); voiceSilenceTimer = null; }
+        if (voiceAudioCtx) { try { voiceAudioCtx.close(); } catch (e) {} }
+        voiceAudioCtx = null; voiceAnalyser = null; voiceSilenceSource = null; voiceSilenceStream = null;
+        voiceSilenceStarted = false; voiceSilenceSince = 0;
+      }
+
+      function startVoiceSilence(stream, rec, recStartMs) {
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return false;
+          if (!voiceAudioCtx || voiceAudioCtx.state === 'closed' || voiceSilenceStream !== stream) {
+            try { if (voiceAudioCtx) voiceAudioCtx.close(); } catch (e) {}
+            voiceAudioCtx = new AC();
+            voiceAnalyser = voiceAudioCtx.createAnalyser();
+            voiceAnalyser.fftSize = 512;
+            voiceSilenceSource = voiceAudioCtx.createMediaStreamSource(stream);
+            try { voiceSilenceSource.connect(voiceAnalyser); } catch (e) {}
+            voiceSilenceStream = stream;
+          }
+          if (voiceAudioCtx.state === 'suspended') { try { voiceAudioCtx.resume(); } catch (e) {} }
+          voiceSilenceStarted = false; voiceSilenceSince = 0;
+          const buf = new Uint8Array(voiceAnalyser.fftSize);
+          const poll = () => {
+            voiceSilenceTimer = null;
+            if (!rec || rec.state !== 'recording') return;
+            let rms = 0;
+            try {
+              voiceAnalyser.getByteTimeDomainData(buf);
+              let sum = 0;
+              for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
+              rms = Math.sqrt(sum / buf.length);
+            } catch (e) { return; } // تحليل غير متاح — السقف يكفي
+            const now = Date.now();
+            if (rms >= VOICE_SILENCE_RMS) { voiceSilenceStarted = true; voiceSilenceSince = 0; }
+            else if (voiceSilenceStarted && now - recStartMs >= VOICE_MIN_REC_MS) {
+              if (!voiceSilenceSince) voiceSilenceSince = now;
+              else if (now - voiceSilenceSince >= VOICE_SILENCE_MS) {
+                try { if (rec.state === 'recording') rec.stop(); } catch (e) {}
+                return;
+              }
+            }
+            voiceSilenceTimer = setTimeout(poll, VOICE_SILENCE_POLL_MS);
+          };
+          voiceSilenceTimer = setTimeout(poll, VOICE_SILENCE_POLL_MS);
+          return true;
+        } catch (e) { return false; }
       }
 
       // ---- محرك Gemini البديل للصوت (بعد فشلين خدمة/شبكة، إن وُجد مفتاح) ----
@@ -2970,6 +3093,36 @@
         });
       }
 
+      // v1.3.5: ترتيب موديلات النسخ الصوتي — الأخف أولًا (flash-lite) ثم
+      // الأحدث. مهمة النسخ رقم واحد فقط فلا تحتاج أقوى موديل؛ سلسلة التجاوز
+      // كاملة باقية عند الفشل. لا موديل مكتوب حرفيًا؛ الترتيب كله من المكتشَفة.
+      // لا يمس سلسلة النصوص العادية (rankGeminiModels: flash أولًا).
+      function rankGeminiModelsForAudio(models) {
+        const scored = models
+          .map(m => (m.name || '').replace(/^models\//, ''))
+          .filter(n => n && !/image|embedding|tts|live/i.test(n))
+          .map(name => {
+            const ver = (name.match(/(\d+)\.(\d+)/) || [0, 0, 0]).slice(1).map(Number);
+            const isLite = /lite/i.test(name);
+            const isFlash = /flash/i.test(name);
+            const fam = isLite ? 2 : isFlash ? 1 : 0;
+            return { name, score: fam * 10000 + ver[0] * 100 + ver[1] };
+          });
+        scored.sort((a, b) => b.score - a.score);
+        return scored.map(s => s.name);
+      }
+
+      // v1.3.5: اكتشاف موديلات الصوت يُحفظ 10 دقائق — كان كل تسجيل يكتشف
+      // من جديد (رحلة شبكة كاملة قبل كل نسخة). يُعاد الاكتشاف عند 404 أو
+      // انتهاء المهلة أو تبديل المفتاح.
+      async function getAudioModels(key, forceRefresh) {
+        const now = Date.now();
+        if (!forceRefresh && voiceAudioModelsCache.key === key && voiceAudioModelsCache.models.length && (now - voiceAudioModelsCache.at) < VOICE_AUDIO_MODEL_CACHE_MS) return voiceAudioModelsCache.models;
+        const ranked = rankGeminiModelsForAudio(await discoverGeminiModels(key));
+        voiceAudioModelsCache = { key, at: now, models: ranked };
+        return ranked;
+      }
+
       // v1.3.3: إصلاح gemini-404 — كان الموديل المحفوظ يُستدعى أولًا بلا
       // تحقق، وأي خطأ غير 429 يرمي فورًا بلا تجربة الموديلات المكتشَفة.
       // أسباب 404 المحتملة: موديل محفوظ متقاعد، أو اسم ببادئة models/
@@ -2982,13 +3135,17 @@
       async function callGeminiAudio(audioBase64, mimeType) {
         const key = getGeminiKeyForVoice();
         if (!key) throw new Error('لم يتم إدخال مفتاح Gemini.');
+        // v1.3.5: الأخف أولًا للنسخ (flash-lite من المكتشَفة)، ثم البقية،
+        // ثم موديل الصوت المحفوظ، ثم موديل النصوص المحفوظ كملاذ أخير.
+        // الاكتشاف محفوظ 10 دقائق بدل اكتشاف جديد قبل كل تسجيل.
         let candidates = [];
-        const savedModel = (state.aiConfig && state.aiConfig.model || '').replace(/^models\//, '');
-        if (savedModel && !savedModel.includes('/')) candidates.push(savedModel);
         try {
-          const ranked = rankGeminiModels(await discoverGeminiModels(key));
-          ranked.forEach(m => { if (!candidates.includes(m)) candidates.push(m); });
-        } catch (e) { /* الاكتشاف فشل — يُستخدم الموديل المحفوظ وحده */ }
+          candidates = await getAudioModels(key, false);
+        } catch (e) { /* الاكتشاف فشل — تُستخدم الموديلات المحفوظة وحدها */ }
+        const savedAudioModel = (state.aiConfig && state.aiConfig.audioModel || '').replace(/^models\//, '');
+        if (savedAudioModel && !savedAudioModel.includes('/') && !candidates.includes(savedAudioModel)) candidates.push(savedAudioModel);
+        const savedTextModel = (state.aiConfig && state.aiConfig.model || '').replace(/^models\//, '');
+        if (savedTextModel && !savedTextModel.includes('/') && !candidates.includes(savedTextModel)) candidates.push(savedTextModel);
         if (!candidates.length) throw new Error('لم يُختر موديل Gemini بعد — اضغط «اختبار الاتصال والتحقق» أولاً.');
         let lastQuotaErr = null;
         let lastOverloadedErr = null; // v1.3.4: آخر خطأ 503 (موديل مزدحم)
@@ -3010,7 +3167,9 @@
             data = await res.json().catch(() => ({}));
           } catch (e) { const ne = new Error('تعذّر الاتصال بالشبكة: ' + (e.message || '')); ne.code = 'NETWORK'; throw ne; }
           if (res.ok) {
-            if (state.aiConfig) { state.aiConfig.model = model; state.aiConfig.verified = true; persist(); }
+            // v1.3.5: يُحفظ موديل الصوت الناجح في audioModel وحده — لا يمس
+            // state.aiConfig.model (موديل سلسلة النصوص العادية).
+            if (state.aiConfig) { state.aiConfig.audioModel = model; state.aiConfig.verified = true; persist(); }
             return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
           }
           const msg = data.error?.message || ('HTTP ' + res.status);
@@ -3021,8 +3180,8 @@
             if (!rediscovered) {
               rediscovered = true;
               try {
-                const fresh = await discoverGeminiModels(key);
-                rankGeminiModels(fresh).forEach(m => { if (!candidates.includes(m)) candidates.push(m); });
+                const fresh = await getAudioModels(key, true);
+                fresh.forEach(m => { if (!candidates.includes(m)) candidates.push(m); });
               } catch (e) { /* الاكتشاف فشل — أكمل بالقائمة الحالية */ }
             }
             continue; // جرّب المرشح التالي بدل رمي 404 فورًا
@@ -3050,19 +3209,28 @@
         }
         voiceStopping = false;
         continuousVoice = isContinuous;
+        // v1.3.5: تسلسل جلسات Gemini (مطابق لتسلسل معرّفات المتصفح v1.3.3) —
+        // أوقف أي تسجيل سابق قبل بدء الجديد، وإلا سجّل مسجّلان بالتوازي
+        // وسجّلا درجتين من تسجيلين متداخلين.
+        const myGeminiSeq = ++voiceGeminiSeq;
+        stopGeminiRecorder();
         const key = getGeminiKeyForVoice();
         if (!key) {
           showToast('محرك Gemini يحتاج مفتاح Gemini — أدخله من إعدادات الذكاء الاصطناعي.', 'warn');
           stopVoice('لا يوجد مفتاح Gemini');
           return;
         }
-        // v1.3.4: بلا بوابة تحمية — getUserMedia التالي يطلب الإذن مباشرة عند الحاجة.
-        try {
-          voiceGeminiStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        } catch (e) {
-          setVoiceError('not-allowed', 'رفض إذن الميكروفون — اسمح للمتصفح بالوصول إلى الميكروفون من إعدادات الموقع.');
-          stopVoice('خطأ: not-allowed');
-          return;
+        // v1.3.5: إعادة استعمال التيار الحي بين التسجيلات في المتواصل بدل
+        // طلبه من جديد كل مرة (توفير زمن إعادة الحصول على الميكروفون).
+        // v1.3.4: بلا بوابة تحمية — getUserMedia يطلب الإذن مباشرة عند الحاجة.
+        if (!voiceGeminiStream || !voiceGeminiStream.getTracks().some(t => t.readyState === 'live')) {
+          try {
+            voiceGeminiStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } catch (e) {
+            setVoiceError('not-allowed', 'رفض إذن الميكروفون — اسمح للمتصفح بالوصول إلى الميكروفون من إعدادات الموقع.');
+            stopVoice('خطأ: not-allowed');
+            return;
+          }
         }
         let mimeType = '';
         try {
@@ -3076,19 +3244,29 @@
         const chunks = [];
         rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
         rec.onstop = async () => {
+          // v1.3.5: تجاهل onstop مسجّل مستبدَل (بدأ تسجيل أحدث بعده) —
+          // دون مسّ voiceMediaRecorder (قد يكون للجلسة الأحدث) أو التيار.
+          if (myGeminiSeq !== voiceGeminiSeq) return;
           voiceMediaRecorder = null;
+          // v1.3.5: أوقف فحص الصمت — التسجيل انتهى؛ وقياس مدته للتشخيص.
+          if (voiceSilenceTimer) { clearTimeout(voiceSilenceTimer); voiceSilenceTimer = null; }
+          const recMs = Date.now() - voiceGeminiRecStart;
           if (voiceStopping) { stopGeminiStream(); return; }
           const blob = new Blob(chunks, { type: mimeType || 'audio/webm' });
           let base64 = '';
           try { base64 = await blobToBase64(blob); } catch (e) { /* فشل القراءة — تُعامل كمحاولة فارغة */ }
           if (!base64) {
             showToast('لم يصل تسجيل من الميكروفون — أعد المحاولة.', 'warn');
-            if (continuousVoice && !voiceStopping) { voiceGeminiTimer = setTimeout(() => { if (!voiceStopping && continuousVoice) startGeminiVoice(true, true); }, VOICE_RESTART_MS); }
-            else stopVoice('تسجيل فارغ');
-            stopGeminiStream();
+            // v1.3.5: إعادة تسجيل Gemini لا تعمل إلا ومحرك Gemini مختار،
+            // ولا تعمل إن كانت إعادة تشغيل معلّقة من بعد نطق الاسم (تأتي
+            // من بعد النطق — لا إيقاف هنا، فالإيقاف يقتل إعادة التشغيل).
+            if (continuousVoice && !voiceStopping && !voiceRestartPending) { voiceGeminiTimer = setTimeout(() => { if (!voiceStopping && continuousVoice && voiceEngine === 'gemini' && !voiceRestartPending && voiceGeminiSeq === myGeminiSeq) startGeminiVoice(true, true); }, VOICE_GEMINI_RESTART_MS); }
+            else if (!continuousVoice) stopVoice('تسجيل فارغ');
+            if (!continuousVoice) stopGeminiStream();
             return;
           }
           updateVoiceDiag('جارٍ تحليل التسجيل عبر Gemini...');
+          const apiStartMs = Date.now();
           try {
             const text = await callGeminiAudio(base64, mimeType || 'audio/webm');
             if (voiceStopping) { stopGeminiStream(); return; }
@@ -3097,7 +3275,7 @@
               showToast('لم يصل نص من Gemini — أعد المحاولة.', 'warn');
             } else {
               hideVoiceErrBanner();
-              handleVoiceTranscript(transcript, 'gemini');
+              handleVoiceTranscript(transcript, 'gemini', { recMs, apiMs: Date.now() - apiStartMs });
             }
           } catch (e) {
             const msg = (typeof describeAiError === 'function') ? describeAiError(e) : (e.message || 'فشل محرك Gemini.');
@@ -3105,9 +3283,16 @@
             showToast(msg, 'error');
           }
           if (voiceStopping) { stopGeminiStream(); return; }
-          if (continuousVoice) { voiceGeminiTimer = setTimeout(() => { if (!voiceStopping && continuousVoice) startGeminiVoice(true, true); }, VOICE_RESTART_MS); }
+          // v1.3.5: إعادة تسجيل Gemini لا تعمل إلا ومحرك Gemini مختار،
+          // ولا تعمل إن كانت إعادة تشغيل معلّقة من بعد نطق الاسم (درجة
+          // سُجّلت للتو — إعادة التشغيل تأتي من بعد النطق فقط، لا إيقاف هنا).
+          if (continuousVoice) {
+            // v1.3.5: لا مؤقت إن بدأ تسجيل أحدث أصلًا (إعادة تشغيل متزامنة
+            // من بعد نطق الاسم مثلًا) — وإلا تسجيلان متوازيان بعد الدرجة نفسها.
+            if (!voiceRestartPending && voiceGeminiSeq === myGeminiSeq) { voiceGeminiTimer = setTimeout(() => { if (!voiceStopping && continuousVoice && voiceEngine === 'gemini' && !voiceRestartPending && voiceGeminiSeq === myGeminiSeq) startGeminiVoice(true, true); }, VOICE_GEMINI_RESTART_MS); }
+          }
           else stopVoice('انتهى التسجيل');
-          stopGeminiStream();
+          if (!continuousVoice) stopGeminiStream();
         };
         const btnCont = document.getElementById('btnVoiceContinuous');
         const pill = document.getElementById('voiceStatusPill');
@@ -3117,8 +3302,15 @@
           btnCont.classList.add('!bg-rose-600');
           if (window.lucide) lucide.createIcons();
         }
-        updateVoiceDiag('يسجّل عبر Gemini — تكلّم الآن (6 ثوانٍ)...');
+        updateVoiceDiag('يسجّل عبر Gemini — تكلّم الآن (4 ثوانٍ كحد أقصى)...');
         try { rec.start(); } catch (e) { setVoiceError('audio-capture', 'تعذّر بدء التسجيل.'); stopVoice('خطأ: audio-capture'); return; }
+        voiceGeminiRecStart = Date.now();
+        // v1.3.5: كشف الصمت يوقف التسجيل مبكرًا؛ إن تعذّر سُجّل مرة واحدة
+        // في سجل الأحداث وبقي السقف 4ث وحده.
+        if (!startVoiceSilence(voiceGeminiStream, rec, voiceGeminiRecStart) && !voiceSilenceNaLogged) {
+          voiceSilenceNaLogged = true;
+          voiceLogEvent('silence-na', 'كشف الصمت غير متاح على هذا المتصفح — التسجيل يتوقف عند سقف 4 ثوانٍ.');
+        }
         setVoiceBusyUI(false);
         voiceGeminiTimer = setTimeout(() => { try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {} }, VOICE_GEMINI_RECORD_MS);
       }
